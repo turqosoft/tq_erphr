@@ -467,3 +467,12 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - 
 #### Bug Fixes
 - 
+
+### v1.1.33 (2026-12-02)
+
+#### New Features
+- Face recognition from web
+#### Improvements
+- 
+#### Bug Fixes
+- 

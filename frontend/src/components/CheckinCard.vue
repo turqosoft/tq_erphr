@@ -99,44 +99,152 @@
 		<!-- Confirm punch -->
 		<Dialog v-model="showConfirm">
 			<template #body-title>
-				<h2 class="text-base font-bold text-slate-900">Confirm {{ nextAction === "IN" ? "Check In" : "Check Out" }}</h2>
+				<div class="flex items-center space-x-2.5">
+					<div
+						class="w-9 h-9 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-xs"
+						:class="nextAction === 'IN' ? 'bg-gradient-to-br from-teal-500 to-emerald-600 text-white' : 'bg-gradient-to-br from-amber-500 to-orange-600 text-white'"
+					>
+						<svg v-if="nextAction === 'IN'" class="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+						</svg>
+						<svg v-else class="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+						</svg>
+					</div>
+					<div>
+						<h2 class="text-base font-extrabold text-slate-900 leading-tight">
+							<template v-if="geofenceCheck.hasGeofencing && !geofenceCheck.allowed">
+								{{ nextAction === "IN" ? "Can't Check In Here" : "Can't Check Out Here" }}
+							</template>
+							<template v-else>
+								{{ nextAction === "IN" ? "Ready to Check In?" : "Ready to Check Out?" }}
+							</template>
+						</h2>
+						<p class="text-[11px] text-slate-500">
+							{{ geofenceCheck.hasGeofencing && !geofenceCheck.allowed ? `Not ready to check ${nextAction === "IN" ? "in" : "out"} at this location` : "Confirm your attendance punch below" }}
+						</p>
+					</div>
+				</div>
 			</template>
 			<template #body-content>
-				<div class="mt-2 space-y-3">
-					<p class="text-xs text-slate-600">
-						Are you sure you want to <strong class="text-slate-900">{{ nextAction === "IN" ? "Check In" : "Check Out" }}</strong> now?
-					</p>
-					<div class="bg-slate-50 rounded-2xl p-3.5 border border-slate-100 space-y-2 text-xs">
-						<div class="flex justify-between py-0.5 border-b border-slate-100">
-							<span class="text-slate-500 font-medium">Punch Time</span>
-							<span class="font-bold font-mono text-slate-900">{{ timeText }}</span>
+				<div class="mt-3 space-y-3">
+					<!-- Innovative Hero Clock Card -->
+					<div
+						class="relative overflow-hidden rounded-3xl p-4 text-white shadow-md text-center space-y-1.5"
+						:class="geofenceCheck.hasGeofencing && !geofenceCheck.allowed
+							? 'bg-gradient-to-br from-slate-700 via-slate-600 to-slate-700 shadow-slate-600/20'
+							: (nextAction === 'IN' ? 'bg-gradient-to-br from-teal-700 via-teal-600 to-emerald-500 shadow-teal-600/20' : 'bg-gradient-to-br from-amber-600 via-amber-500 to-orange-500 shadow-amber-500/20')"
+					>
+						<div class="absolute -right-8 -top-8 w-28 h-28 rounded-full bg-white/15 blur-xl pointer-events-none"></div>
+						<div class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur-xs text-[10px] font-bold uppercase tracking-wider">
+							<span class="w-1.5 h-1.5 rounded-full bg-white" :class="{ 'animate-pulse': geofenceCheck.allowed }"></span>
+							<span>{{ nextAction === "IN" ? "Punch In" : "Punch Out" }}</span>
 						</div>
-						<div class="flex justify-between py-0.5 border-b border-slate-100">
-							<span class="text-slate-500 font-medium">Date</span>
-							<span class="font-bold text-slate-900">{{ dateText }}</span>
+						<div class="text-3xl font-black font-mono tracking-tight leading-none pt-1">
+							{{ timeText }}
 						</div>
-						<div class="flex justify-between py-0.5">
-							<span class="text-slate-500 font-medium">GPS Location</span>
-							<span class="font-bold text-slate-900">{{ gpsText }}</span>
+						<div class="text-xs font-medium text-white/90">
+							{{ dateText }}
 						</div>
+					</div>
+
+					<!-- Last Punch Info -->
+					<div
+						v-if="lastCheckin"
+						class="flex items-center justify-between px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200/80 text-[11px]"
+					>
+						<span class="text-slate-500 font-medium">Last Punch</span>
+						<span class="font-bold text-slate-800 flex items-center space-x-1.5">
+							<span
+								class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold"
+								:class="lastCheckin.log_type === 'IN' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'"
+							>
+								{{ lastCheckin.log_type }}
+							</span>
+							<span class="font-mono">{{ formatLogTime(lastCheckin.time) }}</span>
+						</span>
+					</div>
+
+					<!-- Face Verification Step Pill -->
+					<div
+						v-if="faceEnabled && !faceNotEnrolled && geofenceCheck.allowed"
+						class="flex items-center justify-center space-x-2 px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200/80 text-[11px] font-semibold text-slate-600"
+					>
+						<svg class="w-4 h-4 text-teal-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+						</svg>
+						<span>Quick face verification will open next</span>
+					</div>
+
+					<!-- Optional Remarks Input -->
+					<div v-if="geofenceCheck.allowed && !faceNotEnrolled" class="space-y-1">
+						<label class="text-[11px] font-semibold text-slate-600 block px-0.5">
+							Remarks <span class="text-slate-400 font-normal">(Optional)</span>
+						</label>
+						<input
+							v-model="punchRemarks"
+							type="text"
+							maxlength="200"
+							placeholder="e.g. Client visit, WFH, field duty..."
+							class="w-full px-3.5 py-2 text-xs rounded-2xl bg-slate-50 border border-slate-200 text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/25 focus:border-teal-400 transition"
+						/>
+					</div>
+
+					<!-- Clean Location Notice (no distance / geofence technical details) -->
+					<div
+						v-if="geofenceCheck.hasGeofencing && !geofenceCheck.allowed"
+						class="rounded-2xl p-3.5 border text-xs text-center bg-rose-50 border-rose-200/80 text-rose-800"
+					>
+						<p class="font-bold">Can't {{ nextAction === "IN" ? "check in" : "check out" }} at this location</p>
+						<p class="text-[11px] text-rose-700 mt-0.5">Please move to your assigned work location and try again.</p>
+					</div>
+
+					<!-- Face Enrollment Required Warning -->
+					<div
+						v-if="faceNotEnrolled && geofenceCheck.allowed"
+						class="rounded-2xl p-3 border bg-amber-50 border-amber-200 text-amber-900 text-xs"
+					>
+						<p class="font-bold">Face Enrollment Required</p>
+						<p class="text-[11px] mt-0.5">Your face is not enrolled yet. Please contact HR / Admin to enroll your face before checking in or out.</p>
 					</div>
 				</div>
 			</template>
 			<template #actions>
-				<div class="flex items-center justify-end space-x-2 w-full pt-1">
-					<Button variant="subtle" :disabled="isSubmitting" @click="showConfirm = false">Cancel</Button>
+				<div v-if="geofenceCheck.hasGeofencing && !geofenceCheck.allowed" class="w-full pt-1">
+					<Button
+						variant="solid"
+						@click="showConfirm = false"
+						class="w-full py-2.5 text-xs font-bold text-white bg-slate-800 hover:bg-slate-700 rounded-2xl justify-center"
+					>
+						Exit
+					</Button>
+				</div>
+				<div v-else class="grid grid-cols-2 gap-2.5 w-full pt-1">
+					<Button variant="subtle" :disabled="isSubmitting" @click="showConfirm = false" class="py-2.5 text-xs font-semibold rounded-2xl justify-center">Cancel</Button>
 					<Button
 						variant="solid"
 						:loading="isSubmitting"
-						@click="confirmPunch"
-						class="text-white"
-						:class="nextAction === 'IN' ? 'bg-teal-600 hover:bg-teal-500' : 'bg-amber-600 hover:bg-amber-500'"
+						:disabled="!canSubmitPunch"
+						@click="proceedFromConfirm"
+						class="py-2.5 text-xs font-bold text-white rounded-2xl shadow-sm justify-center"
+						:class="nextAction === 'IN' ? 'bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500' : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500'"
 					>
-						{{ nextAction === "IN" ? "Yes, Check In" : "Yes, Check Out" }}
+						{{ faceEnabled ? (nextAction === "IN" ? "Verify & Check In" : "Verify & Check Out") : (nextAction === "IN" ? "Check In Now" : "Check Out Now") }}
 					</Button>
 				</div>
 			</template>
 		</Dialog>
+
+		<!-- Face Verification Modal -->
+		<FaceCaptureModal
+			v-model="showFaceModal"
+			:action="nextAction"
+			:submitting="isSubmitting"
+			:error-message="faceError"
+			@captured="onFaceCaptured"
+			@retake="faceError = ''"
+		/>
 
 		<!-- GPS permission help -->
 		<Dialog v-model="showLocationHelp">
@@ -159,8 +267,9 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from "vue"
 import { Dialog, Button } from "frappe-ui"
+import FaceCaptureModal from "@/components/FaceCaptureModal.vue"
 import { checkinStatusResource, addCheckinResource } from "@/data/checkin"
-import { getCurrentLocation } from "@/utils/location"
+import { getCurrentLocation, evaluateGeofence } from "@/utils/location"
 import { detectDeviceDetails } from "@/utils/device"
 import { toast } from "@/utils/toast"
 
@@ -173,6 +282,9 @@ const isSubmitting = ref(false)
 const isAcquiringGps = ref(false)
 const showConfirm = ref(false)
 const showLocationHelp = ref(false)
+const showFaceModal = ref(false)
+const faceError = ref("")
+const punchRemarks = ref("")
 const gpsText = ref("GPS Ready")
 const coords = ref(null)
 
@@ -188,6 +300,11 @@ const lastCheckin = computed(() => status.value.last_checkin)
 const isCheckedIn = computed(() => lastCheckin.value && lastCheckin.value.log_type === "IN")
 const nextAction = computed(() => status.value.next_action || "IN")
 const todayCheckins = computed(() => status.value.today_checkins || [])
+const faceEnabled = computed(() => Boolean(status.value.face_recognition_enabled))
+const faceEnrolled = computed(() => Boolean(status.value.face_enrolled))
+const faceNotEnrolled = computed(() => faceEnabled.value && !faceEnrolled.value)
+const geofenceCheck = computed(() => evaluateGeofence(coords.value, status.value.geofencing))
+const canSubmitPunch = computed(() => geofenceCheck.value.allowed && !faceNotEnrolled.value)
 
 function formatLogTime(t) {
 	if (!t) return "-"
@@ -202,6 +319,7 @@ const lastPunchSummary = computed(() => {
 
 async function promptPunch() {
 	if (isSubmitting.value || isAcquiringGps.value) return
+	punchRemarks.value = ""
 	isAcquiringGps.value = true
 	try {
 		const c = await getCurrentLocation()
@@ -223,25 +341,59 @@ function retry() {
 	promptPunch()
 }
 
-async function confirmPunch() {
+function proceedFromConfirm() {
+	if (!canSubmitPunch.value || isSubmitting.value) return
+	if (faceEnabled.value) {
+		faceError.value = ""
+		showConfirm.value = false
+		showFaceModal.value = true
+		return
+	}
+	confirmPunch(null)
+}
+
+function onFaceCaptured(selfieBase64) {
+	faceError.value = ""
+	confirmPunch(selfieBase64)
+}
+
+async function confirmPunch(selfieBase64 = null) {
 	if (isSubmitting.value || !coords.value) return
+	if (!geofenceCheck.value.allowed) {
+		toast.error(geofenceCheck.value.message || "Outside allowed geofence area.", "Geofence Blocked")
+		return
+	}
 	const action = nextAction.value
 	isSubmitting.value = true
 	try {
 		const dev = detectDeviceDetails()
-		await addCheckinResource.submit({
+		const payload = {
 			log_type: action,
 			latitude: coords.value.latitude,
 			longitude: coords.value.longitude,
 			device_id: dev.shortDeviceId,
-			remarks: dev.remarks,
-		})
+			remarks: punchRemarks.value.trim() || dev.remarks,
+		}
+		if (selfieBase64) {
+			payload.selfie_base64 = selfieBase64
+		}
+		await addCheckinResource.submit(payload)
+		punchRemarks.value = ""
 		toast.success(`Punch ${action} recorded successfully!`, "Attendance Updated")
 		showConfirm.value = false
+		showFaceModal.value = false
 		await checkinStatusResource.fetch()
 		emit("punched")
 	} catch (err) {
-		toast.error(err.messages?.[0] || err.message || "Failed to record check-in.", "Punch Failed")
+		const rawMsg = err.messages?.[0] || err.message || "Failed to record check-in."
+		const cleanMsg = String(rawMsg).replace(/^Face verification failed:\s*/i, "").trim()
+		if (selfieBase64) {
+			faceError.value = cleanMsg
+			const title = cleanMsg.toLowerCase().includes("spoof") ? "Spoof Attempt Blocked" : "Verification Failed"
+			toast.error(cleanMsg, title)
+		} else {
+			toast.error(cleanMsg, "Punch Failed")
+		}
 	} finally {
 		isSubmitting.value = false
 	}

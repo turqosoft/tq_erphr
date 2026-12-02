@@ -180,6 +180,56 @@ def get_boot():
 	return bootinfo
 
 
+def _haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+	"""Return straight-line distance in meters between two GPS coordinates."""
+	import math
+	r = 6371000.0
+	d_lat = math.radians(lat2 - lat1)
+	d_lon = math.radians(lon2 - lon1)
+	a = (
+		math.sin(d_lat / 2) ** 2
+		+ math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(d_lon / 2) ** 2
+	)
+	c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+	return r * c
+
+
+def _validate_employee_geofence(lat: float, lon: float) -> None:
+	"""Strictly block check-in/out when employee has enabled geofences and is outside all of them."""
+	from tq_erphr.mobile_api import get_employee_geofencing
+
+	geo = get_employee_geofencing()
+	if not geo.get("has_geofencing"):
+		return
+
+	enabled_fences = geo.get("enabled_geofences") or []
+	if not enabled_fences:
+		return
+
+	closest_dist = None
+	closest_radius = None
+	for fence in enabled_fences:
+		f_lat = float(fence.get("latitude") or 0.0)
+		f_lon = float(fence.get("longitude") or 0.0)
+		f_radius = int(fence.get("radius_meters") or fence.get("radius") or 0)
+		if f_radius <= 0 or (f_lat == 0.0 and f_lon == 0.0):
+			continue
+		dist = _haversine_meters(lat, lon, f_lat, f_lon)
+		if dist <= f_radius:
+			return
+		if closest_dist is None or dist < closest_dist:
+			closest_dist = dist
+			closest_radius = f_radius
+
+	if closest_dist is not None:
+		frappe.throw(
+			_("Outside allowed geofence area ({0} m away, allowed radius {1} m). Check-in / Check-out is strictly blocked outside the geofence.").format(
+				int(round(closest_dist)),
+				int(closest_radius),
+			)
+		)
+
+
 @frappe.whitelist()
 def get_employee_checkin_status() -> dict:
 	current_user = frappe.session.user
@@ -210,16 +260,37 @@ def get_employee_checkin_status() -> dict:
 		if t_str.startswith(str(today)):
 			today_checkins.append(c)
 
+	from tq_erphr.mobile_api import _face_recognition_checkin_enabled, get_employee_geofencing
+
+	face_enabled = bool(_face_recognition_checkin_enabled())
+	face_enrolled = bool(
+		frappe.db.exists(
+			"Employee Face Profile",
+			{"employee": employee, "is_active": 1, "enrollment_status": "Enrolled"},
+		)
+	)
+	geofencing = get_employee_geofencing()
+
 	return {
 		"employee": employee,
 		"last_checkin": last_checkin,
 		"next_action": next_action,
 		"today_checkins": today_checkins,
+		"face_recognition_enabled": face_enabled,
+		"face_enrolled": face_enrolled,
+		"geofencing": geofencing,
 	}
 
 
-@frappe.whitelist(methods=["POST"])
-def add_employee_checkin(log_type: str = "IN", latitude=None, longitude=None, device_id: str = None, remarks: str = None) -> dict:
+@frappe.whitelist()
+def add_employee_checkin(
+	log_type: str = "IN",
+	latitude=None,
+	longitude=None,
+	device_id: str = None,
+	remarks: str = None,
+	selfie_base64: str = None,
+) -> dict:
 	current_user = frappe.session.user
 	if not current_user or current_user == "Guest":
 		frappe.throw(_("Not logged in"), frappe.AuthenticationError)
@@ -248,6 +319,35 @@ def add_employee_checkin(log_type: str = "IN", latitude=None, longitude=None, de
 	if not lat or not lon or (lat == 0.0 and lon == 0.0):
 		frappe.throw(_("GPS Location is mandatory for attendance check-in / check-out. Please enable location on your device."))
 
+	# Strictly enforce geofencing for both IN and OUT
+	_validate_employee_geofence(lat, lon)
+
+	# Enforce face recognition if enabled in HR Settings
+	from tq_erphr.mobile_api import (
+		_face_recognition_checkin_enabled,
+		_get_selfie_image,
+		verify_face_for_employee,
+	)
+
+	image = None
+	if _face_recognition_checkin_enabled():
+		if not frappe.db.exists(
+			"Employee Face Profile",
+			{"employee": employee, "is_active": 1, "enrollment_status": "Enrolled"},
+		):
+			frappe.throw(
+				_("Your face is not enrolled yet. Please contact HR / Admin to enroll your face before checking in or out.")
+			)
+
+		image, _resolved_url, _image_bytes = _get_selfie_image(image_base64=selfie_base64)
+		face_result = verify_face_for_employee(employee, image)
+		if not face_result.get("matched"):
+			frappe.throw(
+				_("Face verification failed: {0}").format(
+					face_result.get("message") or face_result.get("status")
+				)
+			)
+
 	# If no device_id was passed, infer from HTTP request user agent
 	if not device_id:
 		user_agent = frappe.request.headers.get("User-Agent", "Unknown Device") if hasattr(frappe, "request") and frappe.request else "Mobile PWA"
@@ -268,103 +368,31 @@ def add_employee_checkin(log_type: str = "IN", latitude=None, longitude=None, de
 		doc.remarks = str(remarks)[:250]
 
 	doc.insert(ignore_permissions=True)
+
+	if image is not None:
+		import cv2
+		from frappe.utils.file_manager import save_file
+
+		success, encoded_selfie = cv2.imencode(
+			".jpg",
+			image,
+			[cv2.IMWRITE_JPEG_QUALITY, 90],
+		)
+		if not success:
+			frappe.throw(_("Could not prepare the selfie attachment"))
+
+		selfie_file = save_file(
+			fname=f"checkin-selfie-{doc.name}.jpg",
+			content=encoded_selfie.tobytes(),
+			dt="Employee Checkin",
+			dn=doc.name,
+			is_private=1,
+			df="face_selfie",
+		)
+		doc.db_set("face_selfie", selfie_file.file_url)
+		doc.face_selfie = selfie_file.file_url
+
 	return doc.as_dict()
-
-# @frappe.whitelist(methods=["POST"])
-# def add_employee_checkin(
-# 	log_type: str = "IN",
-# 	latitude=None,
-# 	longitude=None,
-# 	device_id: str = None,
-# 	remarks: str = None,
-# 	selfie_base64: str = None,
-# 	selfie_file_url: str = None,
-# ) -> dict:
-# 	current_user = frappe.session.user
-# 	if not current_user or current_user == "Guest":
-# 		frappe.throw(_("Not logged in"), frappe.AuthenticationError)
-
-# 	employee = frappe.db.get_value("Employee", {"user_id": current_user, "status": "Active"}, "name")
-# 	if not employee:
-# 		frappe.throw(_("No active employee found for current user"))
-
-# 	if log_type not in ("IN", "OUT"):
-# 		log_type = "IN"
-
-# 	lat = 0.0
-# 	lon = 0.0
-# 	try:
-# 		if latitude is not None and str(latitude).strip() != "":
-# 			lat = float(latitude)
-# 	except (ValueError, TypeError):
-# 		lat = 0.0
-
-# 	try:
-# 		if longitude is not None and str(longitude).strip() != "":
-# 			lon = float(longitude)
-# 	except (ValueError, TypeError):
-# 		lon = 0.0
-
-# 	if not lat or not lon or (lat == 0.0 and lon == 0.0):
-# 		frappe.throw(_("GPS Location is mandatory for attendance check-in / check-out. Please enable location on your device."))
-
-# 	from tq_erphr.mobile_api import _get_selfie_image, verify_face_for_employee
-
-# 	selfie_image, _resolved_file_url, _image_bytes = _get_selfie_image(
-# 		file_url=selfie_file_url,
-# 		image_base64=selfie_base64,
-# 	)
-# 	face_result = verify_face_for_employee(employee, selfie_image)
-# 	if not face_result.get("matched"):
-# 		frappe.throw(
-# 			_("Face verification failed: {0}").format(
-# 				face_result.get("message") or face_result.get("status")
-# 			)
-# 		)
-
-# 	# If no device_id was passed, infer from HTTP request user agent
-# 	if not device_id:
-# 		user_agent = frappe.request.headers.get("User-Agent", "Unknown Device") if hasattr(frappe, "request") and frappe.request else "Mobile PWA"
-# 		device_id = user_agent[:140]
-
-# 	checkin_data = {
-# 		"doctype": "Employee Checkin",
-# 		"employee": employee,
-# 		"log_type": log_type,
-# 		"time": frappe.utils.now_datetime(),
-# 		"device_id": (device_id or "Mobile PWA")[:140],
-# 		"latitude": lat,
-# 		"longitude": lon,
-# 	}
-
-# 	doc = frappe.get_doc(checkin_data)
-# 	if remarks and hasattr(doc, "remarks"):
-# 		doc.remarks = str(remarks)[:250]
-
-# 	doc.insert(ignore_permissions=True)
-
-# 	import cv2
-# 	from frappe.utils.file_manager import save_file
-
-# 	success, encoded_selfie = cv2.imencode(
-# 		".jpg",
-# 		selfie_image,
-# 		[cv2.IMWRITE_JPEG_QUALITY, 90],
-# 	)
-# 	if not success:
-# 		frappe.throw(_("Could not prepare the selfie attachment"))
-
-# 	selfie_file = save_file(
-# 		fname=f"checkin-selfie-{doc.name}.jpg",
-# 		content=encoded_selfie.tobytes(),
-# 		dt="Employee Checkin",
-# 		dn=doc.name,
-# 		is_private=1,
-# 		df="face_selfie",
-# 	)
-# 	doc.face_selfie = selfie_file.file_url
-# 	doc.db_set("face_selfie", selfie_file.file_url)
-# 	return doc.as_dict()
 
 
 @frappe.whitelist()

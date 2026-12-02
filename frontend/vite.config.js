@@ -18,14 +18,19 @@ export default defineConfig({
 			registerType: "autoUpdate",
 			strategies: "injectManifest",
 			injectRegister: null,
+			injectManifest: {
+				globIgnores: ["**/mediapipe/**"],
+			},
 			devOptions: {
 				enabled: true,
 			},
 			manifest: {
+				id: "/mobibiz",
+				scope: "/mobibiz/",
+				start_url: "/mobibiz",
 				display: "standalone",
 				name: "MobiBiz Lite",
 				short_name: "MobiBiz Lite",
-				start_url: "/mobibiz",
 				description: "MobiBiz Lite - Employee Portal & Field Operations",
 				theme_color: "#40E0D0",
 				background_color: "#f8fafc",

@@ -7,6 +7,7 @@ from frappe.utils import cint, flt, now_datetime
 
 from tq_erphr.face_recognition import (
 	FaceRecognitionError,
+	check_antispoof,
 	cosine_similarity,
 	decode_image,
 	extract_embedding,
@@ -29,40 +30,73 @@ def get_employee_geofencing():
 			"enabled_geofences": [],
 		}
 
-	employee_groups = frappe.get_all(
-		"Employee Group Table",
-		filters={"employee": employee, "parenttype": "Employee Group"},
-		fields=["parent"],
-		distinct=True,
-	)
-	group_names = [row.parent for row in employee_groups if row.parent]
-
 	geofences = []
-	if group_names:
-		for group in frappe.get_all(
-			"Employee Group",
-			filters={"name": ["in", group_names]},
-			fields=[
-				"name",
-				"enable_geofencing",
-				"geofencing_latitude",
-				"geofencing_longitude",
-				"geofencing_radius",
-			],
-		):
-			radius = cint(group.geofencing_radius)
-			geofences.append(
-				{
-					"employee_group": group.name,
-					"enabled": bool(cint(group.enable_geofencing)),
-					"latitude": flt(group.geofencing_latitude),
-					"longitude": flt(group.geofencing_longitude),
-					"radius": radius,
-					"radius_meters": radius,
-				}
-			)
+
+	# 1. First preference: Employee profile geofence settings
+	employee_geofence = frappe.db.get_value(
+		"Employee",
+		employee,
+		[
+			"tq_enable_geofencing",
+			"tq_geofencing_latitude",
+			"tq_geofencing_longitude",
+			"tq_geofencing_radius",
+		],
+		as_dict=True,
+	)
+	if employee_geofence:
+		radius = cint(employee_geofence.tq_geofencing_radius)
+		geofences.append(
+			{
+				"employee_group": None,
+				"employee": employee,
+				"source": "Employee",
+				"enabled": bool(cint(employee_geofence.tq_enable_geofencing)),
+				"latitude": flt(employee_geofence.tq_geofencing_latitude),
+				"longitude": flt(employee_geofence.tq_geofencing_longitude),
+				"radius": radius,
+				"radius_meters": radius,
+			}
+		)
 
 	enabled_geofences = [item for item in geofences if item["enabled"]]
+
+	# 2. Fallback: Employee Group geofence settings if Employee profile geofencing is not enabled
+	if not enabled_geofences:
+		employee_groups = frappe.get_all(
+			"Employee Group Table",
+			filters={"employee": employee, "parenttype": "Employee Group"},
+			fields=["parent"],
+			distinct=True,
+		)
+		group_names = [row.parent for row in employee_groups if row.parent]
+
+		if group_names:
+			for group in frappe.get_all(
+				"Employee Group",
+				filters={"name": ["in", group_names]},
+				fields=[
+					"name",
+					"enable_geofencing",
+					"geofencing_latitude",
+					"geofencing_longitude",
+					"geofencing_radius",
+				],
+			):
+				radius = cint(group.geofencing_radius)
+				geofences.append(
+					{
+						"employee_group": group.name,
+						"source": "Employee Group",
+						"enabled": bool(cint(group.enable_geofencing)),
+						"latitude": flt(group.geofencing_latitude),
+						"longitude": flt(group.geofencing_longitude),
+						"radius": radius,
+						"radius_meters": radius,
+					}
+				)
+			enabled_geofences = [item for item in geofences if item["enabled"]]
+
 	return {
 		"employee": employee,
 		"has_geofencing": bool(enabled_geofences),
@@ -307,12 +341,18 @@ def verify_face_for_employee(employee, image):
 	threshold = flt(profile.threshold) or 0.4
 
 	try:
+		check_antispoof(image)
 		captured_embedding = extract_embedding(image)
 		stored_embedding = parse_embedding(profile.embedding)
 		similarity = cosine_similarity(stored_embedding, captured_embedding)
 	except FaceRecognitionError as exc:
 		message = str(exc)
-		status = "Multiple Faces" if "exactly one face" in message else "Face Not Detected"
+		if "exactly one face" in message:
+			status = "Multiple Faces"
+		elif "Spoof" in message or "too low" in message or "too small" in message:
+			status = "Error"
+		else:
+			status = "Face Not Detected"
 		_create_face_verification_log(
 			employee,
 			threshold=threshold,

@@ -10,6 +10,7 @@
 		"copy-html-entry": "cp ../tq_erphr/public/frontend/index.html ../tq_erphr/www/mobibiz.html"
 	},
 	"dependencies": {
+		"@mediapipe/tasks-vision": "^1.2.3",
 		"@vitejs/plugin-vue": "^4.4.0",
 		"autoprefixer": "^10.4.19",
 		"feather-icons": "^4.29.1",
