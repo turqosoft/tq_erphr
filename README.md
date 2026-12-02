@@ -476,3 +476,12 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - 
 #### Bug Fixes
 - 
+
+### v1.1.33.1 (2026-12-02)
+
+#### New Features
+- 
+#### Improvements
+- Added missing geolocation parameters in Employee
+#### Bug Fixes
+- 
