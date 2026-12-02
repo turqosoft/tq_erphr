@@ -485,3 +485,12 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - Added missing geolocation parameters in Employee
 #### Bug Fixes
 - 
+
+### v1.1.33.2 (2026-12-02)
+
+#### New Features
+- 
+#### Improvements
+- Changed anti-spoofing file location
+#### Bug Fixes
+- 
