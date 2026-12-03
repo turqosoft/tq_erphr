@@ -1637,7 +1637,7 @@
 			active-tab="eem"
 			:is-trip-active="tripStatus === 'IN_PROGRESS'"
 			:show-eem="!!employeeResource.data?.is_sales_person"
-			@open-history="showHistoryModal = true"
+			@open-history="goToHomeHistory"
 			@open-profile="goToHomeProfile"
 		/>
 	</div>
@@ -2045,6 +2045,10 @@ function refreshData() {
 
 function openHistoryModal() {
 	router.push("/eem/history")
+}
+
+function goToHomeHistory() {
+	router.push("/?openHistory=1")
 }
 
 async function openSiteVisitModal(prefillData = null) {

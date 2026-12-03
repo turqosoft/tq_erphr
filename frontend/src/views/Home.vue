@@ -1465,7 +1465,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue"
+import { ref, computed, onMounted, onActivated, onUnmounted } from "vue"
 import { useRouter, useRoute } from "vue-router"
 import { Dialog, Button, call } from "frappe-ui"
 import BottomNavBar from "@/components/BottomNavBar.vue"
@@ -2096,10 +2096,22 @@ onMounted(() => {
 	}
 
 	todayEemResource.fetch()
+	handleRouteQueries()
+})
 
+function handleRouteQueries() {
 	if (route.query.openProfile) {
 		showProfileModal.value = true
+		router.replace({ path: "/", query: {} })
 	}
+	if (route.query.openHistory) {
+		openHistoryModal()
+		router.replace({ path: "/", query: {} })
+	}
+}
+
+onActivated(() => {
+	handleRouteQueries()
 })
 
 onUnmounted(() => {

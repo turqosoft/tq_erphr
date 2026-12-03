@@ -915,7 +915,7 @@ const employee = computed(() => employeeResource.data)
 const isTripActive = computed(() => !!todayEemResource.data?.trip_active)
 
 function openHistory() {
-	router.push("/eem/history")
+	router.push("/?openHistory=1")
 }
 
 function openProfile() {

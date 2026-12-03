@@ -1,9 +1,9 @@
 <template>
 	<div class="min-h-screen flex flex-col bg-slate-100 text-slate-900 font-sans">
 		<router-view v-slot="{ Component }">
-			<transition name="fade" mode="out-in">
+			<keep-alive :exclude="['Login']" :max="8">
 				<component :is="Component" />
-			</transition>
+			</keep-alive>
 		</router-view>
 
 		<!-- Global Toast Notifications Overlay -->

@@ -494,3 +494,13 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - Changed anti-spoofing file location
 #### Bug Fixes
 - 
+
+### v1.1.34 (2026-12-03)
+
+#### New Features
+- 
+#### Improvements
+- Bottom navbar link changes.
+- Date format changed
+#### Bug Fixes
+- 

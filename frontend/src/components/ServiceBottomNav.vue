@@ -5,7 +5,7 @@
 				v-for="t in tabs"
 				:key="t.key"
 				type="button"
-				@click="router.push(t.to)"
+				@click="goToTab(t)"
 				class="flex-1 flex flex-col items-center py-1 rounded-2xl active:scale-95 transition"
 				:class="activeTab === t.key ? 'text-teal-700 font-bold' : 'text-slate-400 font-medium'"
 			>
@@ -22,8 +22,13 @@ import { useRouter } from "vue-router"
 import { Home, ClipboardList, Users, Package, User } from "lucide-vue-next"
 import { employeeResource } from "@/data/employee"
 
-defineProps({ activeTab: { type: String, default: "home" } })
+const props = defineProps({ activeTab: { type: String, default: "home" } })
 const router = useRouter()
+
+function goToTab(t) {
+	if (t.key === props.activeTab && t.key !== "profile") return
+	router.push(t.to)
+}
 
 const tabs = computed(() =>
 	[

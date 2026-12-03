@@ -130,6 +130,7 @@ const emit = defineEmits(["openHistory", "openProfile"])
 const router = useRouter()
 
 function navigate(tab) {
+	if (tab === props.activeTab) return
 	if (tab === "home") {
 		router.push("/")
 	} else if (tab === "eem") {

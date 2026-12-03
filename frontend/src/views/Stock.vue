@@ -716,7 +716,7 @@ function goBack() {
 }
 
 function openHistory() {
-	router.push("/eem/history")
+	router.push("/?openHistory=1")
 }
 
 function openProfile() {
