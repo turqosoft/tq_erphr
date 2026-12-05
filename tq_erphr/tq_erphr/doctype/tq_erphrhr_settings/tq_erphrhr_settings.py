@@ -76,7 +76,7 @@ def check_ors_status(api_key=None):
 
 
 @frappe.whitelist()
-def check_google_maps_status(api_key=None):
+def check_google_maps_status_legacy(api_key=None):
 	"""
 	Check whether the Google Maps Distance Matrix API key is active and valid.
 	"""
@@ -139,6 +139,209 @@ def check_google_maps_status(api_key=None):
 			"message": f"Failed to reach Google Maps: {str(e)}",
 		}
 
+
+import frappe
+import requests
+
+
+@frappe.whitelist()
+def check_google_maps_status(api_key=None):
+    """
+    Check whether the Google Maps Routes API key is active
+    and operational using Compute Route Matrix.
+    """
+
+    # Restrict API key validation to authorised administrators.
+    frappe.only_for("System Manager")
+
+    if not api_key:
+        api_key = frappe.db.get_single_value(
+            "TQ ERPHRHR Settings", "map_key"
+        )
+
+    api_key = str(api_key or "").strip()
+
+    if not api_key:
+        return {
+            "status": "missing_key",
+            "message": "No Google Map Key configured.",
+        }
+
+    url = (
+        "https://routes.googleapis.com/"
+        "distanceMatrix/v2:computeRouteMatrix"
+    )
+
+    headers = {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": api_key,
+        "X-Goog-FieldMask": (
+            "originIndex,destinationIndex,"
+            "status,condition,distanceMeters,duration"
+        ),
+    }
+
+    payload = {
+        "origins": [
+            {
+                "waypoint": {
+                    "location": {
+                        "latLng": {
+                            "latitude": 12.9716,
+                            "longitude": 77.5946,
+                        }
+                    }
+                }
+            }
+        ],
+        "destinations": [
+            {
+                "waypoint": {
+                    "location": {
+                        "latLng": {
+                            "latitude": 12.9352,
+                            "longitude": 77.6245,
+                        }
+                    }
+                }
+            }
+        ],
+        "travelMode": "DRIVE",
+        "routingPreference": "TRAFFIC_UNAWARE",
+    }
+
+    try:
+        res = requests.post(
+            url,
+            headers=headers,
+            json=payload,
+            timeout=10,
+        )
+
+        data = res.json() if res.content else {}
+
+        # Handle successful HTTP response.
+        if res.status_code == 200 and isinstance(data, list):
+
+            if not data:
+                return {
+                    "status": "error",
+                    "message": "Google Routes API returned no results.",
+                }
+
+            route = data[0]
+            route_status = route.get("status") or {}
+            route_code = route_status.get("code", 0)
+
+            if (
+                route_code == 0
+                and route.get("condition") == "ROUTE_EXISTS"
+            ):
+                return {
+                    "status": "active",
+                    "message": (
+                        "Google Maps Routes API is active "
+                        "and operational."
+                    ),
+                    "distance_meters": route.get(
+                        "distanceMeters", 0
+                    ),
+                    "duration": route.get("duration"),
+                }
+
+            if route_code == 8:
+                return {
+                    "status": "quota_exceeded",
+                    "message": "Google Routes API quota exceeded.",
+                }
+
+            if route_code in (7, 16):
+                return {
+                    "status": "invalid_key",
+                    "message": (
+                        "Google Routes API access denied. "
+                        "Check API key permissions."
+                    ),
+                }
+
+            return {
+                "status": "error",
+                "message": route_status.get("message") or (
+                    "Google Routes API could not calculate a route. "
+                    f"Condition: {route.get('condition', 'UNKNOWN')}"
+                ),
+            }
+
+        # Handle request-level API errors.
+        error = data.get("error", {}) if isinstance(data, dict) else {}
+
+        error_status = error.get("status", "UNKNOWN")
+        error_message = error.get(
+            "message", "Unknown Google Routes API error."
+        )
+
+        error_reasons = {
+            detail.get("reason")
+            for detail in error.get("details", [])
+            if isinstance(detail, dict)
+        }
+
+        if (
+            res.status_code in (401, 403)
+            or error_status in (
+                "PERMISSION_DENIED",
+                "UNAUTHENTICATED",
+            )
+            or "API_KEY_INVALID" in error_reasons
+        ):
+            return {
+                "status": "invalid_key",
+                "message": f"Google Routes API error: {error_message}",
+            }
+
+        if (
+            res.status_code == 429
+            or error_status == "RESOURCE_EXHAUSTED"
+        ):
+            return {
+                "status": "quota_exceeded",
+                "message": "Google Routes API quota exceeded.",
+            }
+
+        if res.status_code == 400:
+            return {
+                "status": "error",
+                "message": f"Invalid Routes API request: {error_message}",
+            }
+
+        return {
+            "status": "error",
+            "message": f"Google Routes API error: {error_message}",
+        }
+
+    except requests.exceptions.Timeout:
+        return {
+            "status": "timeout",
+            "message": "Connection to Google Maps timed out.",
+        }
+
+    except requests.exceptions.RequestException:
+        return {
+            "status": "error",
+            "message": "Failed to communicate with Google Routes API.",
+        }
+
+    except ValueError:
+        return {
+            "status": "error",
+            "message": "Google Routes API returned an invalid response.",
+        }
+
+    except Exception:
+        return {
+            "status": "error",
+            "message": "An unexpected Google Routes API error occurred.",
+        }
 
 @frappe.whitelist()
 def check_osrm_status():

@@ -504,3 +504,12 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - Date format changed
 #### Bug Fixes
 - 
+
+### v1.1.35 (2026-12-05)
+
+#### New Features
+- 
+#### Improvements
+- Replaced Google Maps API (Legacy) with the latest Routes API call
+#### Bug Fixes
+- 
