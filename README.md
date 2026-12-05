@@ -513,3 +513,12 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - Replaced Google Maps API (Legacy) with the latest Routes API call
 #### Bug Fixes
 - 
+
+### v1.1.35.1 (2026-12-05)
+
+#### New Features
+- 
+#### Improvements
+- 
+#### Bug Fixes
+- Added 7 decimal places precision for lat and long executive expense manager site tracking.

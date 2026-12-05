@@ -34,12 +34,14 @@
         {
             "fieldname": "checkin_lat",
             "fieldtype": "Float",
-            "label": "Check-In Latitude"
+            "label": "Check-In Latitude",
+            "precision": "7"
         },
         {
             "fieldname": "checkin_long",
             "fieldtype": "Float",
-            "label": "Check-In Longitude"
+            "label": "Check-In Longitude",
+            "precision": "7"
         },
         {
             "fieldname": "checkout_time",
@@ -49,24 +51,28 @@
         {
             "fieldname": "checkout_lat",
             "fieldtype": "Float",
-            "label": "Check-Out Latitude"
+            "label": "Check-Out Latitude",
+            "precision": "7"
         },
         {
             "fieldname": "checkout_long",
             "fieldtype": "Float",
-            "label": "Check-Out Longitude"
+            "label": "Check-Out Longitude",
+            "precision": "7"
         },
         {
             "fieldname": "site_lat",
             "fieldtype": "Float",
             "in_list_view": 1,
-            "label": "Site Latitude"
+            "label": "Site Latitude",
+            "precision": "7"
         },
         {
             "fieldname": "site_long",
             "fieldtype": "Float",
             "in_list_view": 1,
-            "label": "Site Longitude"
+            "label": "Site Longitude",
+            "precision": "7"
         },
         {
             "fieldname": "site",
