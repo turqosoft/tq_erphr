@@ -4,7 +4,7 @@
 import frappe
 import math
 from frappe.model.document import Document
-from tq_erphr.geo import street_distance, reverse_geocode
+from tq_erphr.geo import street_distance, reverse_geocode, get_routing_settings, get_google_route_legs
 
 
 def format_clean_travel_label(label, default="Site"):
@@ -344,7 +344,8 @@ class ExecutiveExpenseManager(Document):
                     prev_lat,
                     prev_long,
                     row.site_lat,
-                    row.site_long
+                    row.site_long,
+                    vehicle_type=self.vehicle_type,
                 )
 
                 # Save distance
@@ -371,7 +372,8 @@ class ExecutiveExpenseManager(Document):
                         last.site_lat,
                         last.site_long,
                         self.end_lat,
-                        self.end_long
+                        self.end_long,
+                        vehicle_type=self.vehicle_type,
                     )
                     self.end_distance_travelled = round(last_leg, 3)
                     if not self.actual_end_distance:
@@ -409,7 +411,7 @@ class ExecutiveExpenseManager(Document):
                     }
                 })
 
-        def add_distance_label(start_coord, end_coord, distance):
+        def add_distance_label(start_coord, end_coord, distance, color="#2563eb"):
             if not distance:
                 return
 
@@ -427,6 +429,7 @@ class ExecutiveExpenseManager(Document):
                 "properties": {
                     "name": "Distance Label",
                     "distance_label": f"{round(distance, 3)} km",
+                    "color": color,
                 },
             })
 
@@ -535,27 +538,52 @@ class ExecutiveExpenseManager(Document):
 
         # ---------------- LINESTRING ROUTE ----------------
         if len(coords) >= 2:
-            route_feature = {
-                "type": "Feature",
-                "geometry": {
-                    "type": "LineString",
-                    "coordinates": coords
-                },
-                "properties": {
-                    "name": "Travel Route",
-                    "stroke": "#2563eb",
-                    "stroke-width": 4,
+            leg_palette = [
+                "#2563eb",  # Blue
+                "#059669",  # Emerald
+                "#d97706",  # Amber
+                "#7c3aed",  # Violet
+                "#db2777",  # Pink
+                "#0891b2",  # Cyan
+                "#ea580c",  # Orange
+                "#4f46e5",  # Indigo
+            ]
 
-                    # JS will use this to draw distance labels
-                    "segment_distances": segment_distances
-                }
-            }
-            features.append(route_feature)
+            waypoints = [(lat, lon) for lon, lat in coords]
+            route_legs = get_google_route_legs(waypoints, vehicle_type=self.vehicle_type)
+            has_road_legs = bool(route_legs and len(route_legs) == len(coords) - 1)
 
             for idx, (start_coord, end_coord) in enumerate(zip(coords, coords[1:])):
-                add_direction_marker(start_coord, end_coord)
+                leg_color = leg_palette[idx % len(leg_palette)]
                 distance = segment_distances[idx] if idx < len(segment_distances) else 0
-                add_distance_label(start_coord, end_coord, distance)
+
+                if has_road_legs and len(route_legs[idx]) >= 2:
+                    leg_coords = route_legs[idx]
+                    mid_idx = len(leg_coords) // 2
+                    seg_start = leg_coords[max(0, mid_idx - 1)]
+                    seg_end = leg_coords[mid_idx]
+                else:
+                    leg_coords = [start_coord, end_coord]
+                    seg_start = start_coord
+                    seg_end = end_coord
+
+                features.append({
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": leg_coords
+                    },
+                    "properties": {
+                        "name": "Travel Route",
+                        "leg_index": idx + 1,
+                        "stroke": leg_color,
+                        "stroke-width": 4.5,
+                        "distance": distance,
+                    }
+                })
+
+                add_direction_marker(seg_start, seg_end)
+                add_distance_label(seg_start, seg_end, distance, color=leg_color)
 
         # ---------------- FINAL GEOJSON ----------------
         geojson = {
@@ -564,7 +592,19 @@ class ExecutiveExpenseManager(Document):
         }
 
         self.employee_route = frappe.as_json(geojson)
+        if not self.is_new() and not frappe.flags.in_save and frappe.db.exists(self.doctype, self.name):
+            self.db_set("employee_route", self.employee_route, update_modified=False)
 
+
+@frappe.whitelist()
+def get_route_map_config():
+    """Return routing provider and Google Maps API key for EEM map rendering."""
+    settings = get_routing_settings()
+    provider = settings.get("provider") or "OpenRouteService"
+    return {
+        "routing_provider": provider,
+        "google_map_key": settings.get("google_key", "") if provider == "Google Maps" else "",
+    }
 
 
 def get_travel_segment_label(row, idx):

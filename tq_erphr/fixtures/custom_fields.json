@@ -335,13 +335,6 @@
         "depends_on": "eval:doc.tq_enable_geofencing",
         "insert_after": "tq_geofencing_longitude"
     },
-
-
-
-
-
-
-
     {
         "doctype": "Custom Field",
         "dt": "Employee Group",
@@ -430,5 +423,18 @@
         "description": "Require face verification for mobile employee check-in.",
         "default": "0",
         "insert_after": "allow_geolocation_tracking"
+    },
+    {
+        "doctype": "Custom Field",
+        "dt": "HR Settings",
+        "module": "Tq Erphr",
+        "name": "TQ Enable Tap to Scan",
+        "fieldname": "tq_enable_auto_face_detection",
+        "fieldtype": "Check",
+        "label": "Enable Automatic Face Detection",
+        "description": "Automatically detect the employee's face for check-in. When disabled, the employee must tap the screen to start face verification.",
+        "default": "0",
+        "depends_on": "eval:doc.tq_enable_face_recognition_for_checkin",
+        "insert_after": "tq_enable_face_recognition_for_checkin"
     }
 ]

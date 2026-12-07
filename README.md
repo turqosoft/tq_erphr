@@ -522,3 +522,15 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - 
 #### Bug Fixes
 - Added 7 decimal places precision for lat and long executive expense manager site tracking.
+
+### v1.1.36 (2026-12-07)
+
+#### New Features
+- Google Map Intengartion in Executive Expense Manager
+#### Improvements
+- Automatically detect the employee's face for check-in. When disabled, the employee must tap the screen to start face verification.
+- Show executive travel route in Google Map
+- Added 15 decimal places precision for lat and long executive expense manager site tracking.
+
+#### Bug Fixes
+-
