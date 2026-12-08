@@ -3,8 +3,17 @@
 
 import frappe
 import math
+from decimal import Decimal, ROUND_CEILING
 from frappe.model.document import Document
 from tq_erphr.geo import street_distance, reverse_geocode, get_routing_settings, get_google_route_legs
+
+
+def round_actual_distance(distance):
+    """Round distance up to the nearest 0.5 km (0.1-0.4 -> 0.5, >0.5 -> 1.0)."""
+    d = Decimal(str(round(float(distance or 0), 3)))
+    if d <= 0:
+        return 0.0
+    return float((d * Decimal("2")).to_integral_value(rounding=ROUND_CEILING) / Decimal("2"))
 
 
 def format_clean_travel_label(label, default="Site"):
@@ -351,7 +360,7 @@ class ExecutiveExpenseManager(Document):
                 # Save distance
                 row.distance_travelled = round(distance, 3)
                 if not row.actual_distance:
-                    row.actual_distance = round(distance, 3)
+                    row.actual_distance = round_actual_distance(distance)
 
                 # Update previous coordinates to current site.
                 prev_lat = row.site_lat
@@ -377,7 +386,7 @@ class ExecutiveExpenseManager(Document):
                     )
                     self.end_distance_travelled = round(last_leg, 3)
                     if not self.actual_end_distance:
-                        self.actual_end_distance = self.end_distance_travelled
+                        self.actual_end_distance = round_actual_distance(last_leg)
 
 
 
@@ -411,7 +420,7 @@ class ExecutiveExpenseManager(Document):
                     }
                 })
 
-        def add_distance_label(start_coord, end_coord, distance, color="#2563eb"):
+        def add_distance_label(start_coord, end_coord, distance, color="#2563eb", leg_index=None):
             if not distance:
                 return
 
@@ -430,6 +439,7 @@ class ExecutiveExpenseManager(Document):
                     "name": "Distance Label",
                     "distance_label": f"{round(distance, 3)} km",
                     "color": color,
+                    "leg_index": leg_index,
                 },
             })
 
@@ -583,7 +593,7 @@ class ExecutiveExpenseManager(Document):
                 })
 
                 add_direction_marker(seg_start, seg_end)
-                add_distance_label(seg_start, seg_end, distance, color=leg_color)
+                add_distance_label(seg_start, seg_end, distance, color=leg_color, leg_index=idx + 1)
 
         # ---------------- FINAL GEOJSON ----------------
         geojson = {

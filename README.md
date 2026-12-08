@@ -534,3 +534,12 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 
 #### Bug Fixes
 -
+
+### v1.1.37 (2026-12-08)
+
+#### New Features
+- 
+#### Improvements
+- Map display enhancements on Google map
+#### Bug Fixes
+-
