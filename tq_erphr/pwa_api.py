@@ -532,6 +532,30 @@ def get_employee_travel_rates(employee: str) -> dict:
 	}
 
 
+def _get_unended_previous_trip(employee: str, today_date: str):
+	"""Return the most recent started-but-unended EEM from before today_date, or None."""
+	drafts = frappe.get_all(
+		"Executive Expense Manager",
+		filters={
+			"employee": employee,
+			"date": ["<", today_date],
+			"docstatus": 0,
+		},
+		fields=["name", "date", "start_time", "end_time", "start_lat", "start_long", "start_odometerkm"],
+		order_by="date desc, creation desc",
+		limit=10,
+	)
+	for d in drafts:
+		has_visits = frappe.db.exists("Employee Site Tracking", {"parent": d.name, "parenttype": "Executive Expense Manager"})
+		if d.start_time or (d.start_lat and d.start_long) or (d.start_odometerkm or 0) > 0 or has_visits:
+			return {
+				"name": d.name,
+				"date": str(d.date),
+				"formatted_date": frappe.utils.formatdate(d.date, "dd-mm-yyyy"),
+			}
+	return None
+
+
 @frappe.whitelist()
 def get_today_eem() -> dict:
 	current_user = frappe.session.user
@@ -555,6 +579,9 @@ def get_today_eem() -> dict:
 
 	rate_info = get_employee_travel_rates(employee)
 	rates = rate_info["rates"]
+	enable_actual_distance = bool(frappe.db.get_single_value("TQ ERPHRHR Settings", "enable_actual_distance"))
+	allow_start_with_unended_trip = bool(frappe.db.get_single_value("TQ ERPHRHR Settings", "allow_start_with_unended_trip"))
+	unended_previous_trip = None if allow_start_with_unended_trip else _get_unended_previous_trip(employee, today_date)
 
 	if not eem_name:
 		return {
@@ -564,6 +591,9 @@ def get_today_eem() -> dict:
 			"doc": None,
 			"rates": rates,
 			"is_checked_in": is_checked_in,
+			"enable_actual_distance": enable_actual_distance,
+			"allow_start_with_unended_trip": allow_start_with_unended_trip,
+			"unended_previous_trip": unended_previous_trip,
 		}
 
 	eem_doc = frappe.get_doc("Executive Expense Manager", eem_name)
@@ -575,6 +605,9 @@ def get_today_eem() -> dict:
 			"doc": None,
 			"rates": rates,
 			"is_checked_in": is_checked_in,
+			"enable_actual_distance": enable_actual_distance,
+			"allow_start_with_unended_trip": allow_start_with_unended_trip,
+			"unended_previous_trip": unended_previous_trip,
 		}
 
 	# Ensure rates & totals are refreshed
@@ -616,6 +649,9 @@ def get_today_eem() -> dict:
 		"doc": eem_dict,
 		"rates": rates,
 		"is_checked_in": is_checked_in,
+		"enable_actual_distance": enable_actual_distance,
+		"allow_start_with_unended_trip": allow_start_with_unended_trip,
+		"unended_previous_trip": unended_previous_trip,
 	}
 
 
@@ -660,7 +696,14 @@ def start_eem_trip(vehicle_type: str = "Two Wheeler", start_odometerkm: float = 
 		frappe.throw(_("GPS Location is mandatory to start your travel day. Please enable location on your device."))
 
 	today_date = frappe.utils.today()
-	eem_doc = get_or_create_today_eem_doc(employee, today_date)
+	if eem_name:
+		eem_doc = frappe.get_doc("Executive Expense Manager", eem_name)
+		if eem_doc.employee != employee:
+			frappe.throw(_("You are not authorized to end this trip."), frappe.PermissionError)
+		if eem_doc.docstatus != 0:
+			frappe.throw(_("This trip ({0}) is already submitted or cancelled.").format(eem_name))
+	else:
+		eem_doc = get_or_create_today_eem_doc(employee, today_date)
 
 	odo = 0.0
 	try:
@@ -718,6 +761,16 @@ def add_eem_site_visit(
 		frappe.throw(_("GPS Location is mandatory to record a site visit. Please enable location on your device."))
 
 	today_date = frappe.utils.today()
+	allow_unended = bool(frappe.db.get_single_value("TQ ERPHRHR Settings", "allow_start_with_unended_trip"))
+	if not allow_unended:
+		unended = _get_unended_previous_trip(employee, today_date)
+		if unended:
+			frappe.throw(
+				_("Cannot start today's trip. Your previous trip on {0} ({1}) is not ended yet. Please end and submit it first.").format(
+					unended["formatted_date"], unended["name"]
+				)
+			)
+
 	eem_doc = get_or_create_today_eem_doc(employee, today_date)
 
 	dist = 0.0
@@ -959,7 +1012,7 @@ def delete_eem_expense(row_name: str) -> dict:
 
 
 @frappe.whitelist()
-def end_eem_trip(end_odometerkm: float = 0, end_lat=None, end_long=None, actual_end_distance: float = 0, end_narration: str = None, submit_doc: bool = False) -> dict:
+def end_eem_trip(end_odometerkm: float = 0, end_lat=None, end_long=None, actual_end_distance: float = 0, end_narration: str = None, submit_doc: bool = False, eem_name: str = None) -> dict:
 	current_user = frappe.session.user
 	if not current_user or current_user == "Guest":
 		frappe.throw(_("Not logged in"), frappe.AuthenticationError)
@@ -986,7 +1039,14 @@ def end_eem_trip(end_odometerkm: float = 0, end_lat=None, end_long=None, actual_
 		frappe.throw(_("GPS Location is mandatory to complete your travel day. Please enable location on your device."))
 
 	today_date = frappe.utils.today()
-	eem_doc = get_or_create_today_eem_doc(employee, today_date)
+	if eem_name:
+		eem_doc = frappe.get_doc("Executive Expense Manager", eem_name)
+		if eem_doc.employee != employee:
+			frappe.throw(_("You are not authorized to end this trip."), frappe.PermissionError)
+		if eem_doc.docstatus != 0:
+			frappe.throw(_("This trip ({0}) is already submitted or cancelled.").format(eem_name))
+	else:
+		eem_doc = get_or_create_today_eem_doc(employee, today_date)
 
 	odo = 0.0
 	try:

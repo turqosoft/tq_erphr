@@ -18,7 +18,8 @@
         "four_wheeler_rate_per_km",
         "other_rate_per_km",
         "travel_expense_type",
-        "executive_tracker_on"
+        "enable_actual_distance",
+        "allow_start_with_unended_trip"
     ],
     "fields": [
         {
@@ -60,7 +61,7 @@
         },
         {
             "fieldname": "map_key",
-            "fieldtype": "Data",
+            "fieldtype": "Password",
             "label": "Google Map Key",
             "description": "API key for Google Maps Distance Matrix / Directions API",
             "depends_on": "eval:doc.routing_provider == 'Google Maps'"
@@ -98,33 +99,17 @@
             "label": "Travel Expense Type"
         },
         {
-            "fieldname": "executive_tracker_on",
+            "default": "1",
+            "fieldname": "enable_actual_distance",
             "fieldtype": "Check",
-            "label": "Executive Tracker On",
-            "default": 0,
-            "description": "Enable this option to activate the Executive Tracker feature."
+            "label": "Enable Actual Distance Entry"
         },
         {
-            "fieldname": "tracker_timing_section",
-            "fieldtype": "Section Break",
-            "label": "Tracker Timing",
-            "depends_on": "eval:doc.executive_tracker_on"
-        },
-        {
-            "fieldname": "tracker_start_time",
-            "fieldtype": "Time",
-            "label": "Tracker Start Time",
-            "default": "08:00:00"
-        },
-        {
-            "fieldname": "tt_cb",
-            "fieldtype": "Column Break"
-        },
-        {
-            "fieldname": "tracker_end_time",
-            "fieldtype": "Time",
-            "label": " Tracker End Time",
-            "default": "18:00:00"
+            "default": "1",
+            "description": "If unchecked, employees cannot start a new travel day until any previous day's unended trip is ended and submitted.",
+            "fieldname": "allow_start_with_unended_trip",
+            "fieldtype": "Check",
+            "label": "Allow Start Trip If Previous Trip Not Ended"
         }
     ],
     "icon": "fa fa-cog",

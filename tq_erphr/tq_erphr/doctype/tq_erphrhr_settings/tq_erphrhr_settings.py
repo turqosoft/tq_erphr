@@ -75,73 +75,7 @@ def check_ors_status(api_key=None):
 		}
 
 
-@frappe.whitelist()
-def check_google_maps_status_legacy(api_key=None):
-	"""
-	Check whether the Google Maps Distance Matrix API key is active and valid.
-	"""
-	if not api_key:
-		api_key = frappe.db.get_single_value("TQ ERPHRHR Settings", "map_key")
-
-	if not api_key:
-		return {
-			"status": "missing_key",
-			"message": "No Google Map Key configured.",
-		}
-
-	api_key = str(api_key).strip()
-
-	url = "https://maps.googleapis.com/maps/api/distancematrix/json"
-	params = {
-		"origins": "12.9716,77.5946",
-		"destinations": "12.9352,77.6245",
-		"mode": "driving",
-		"key": api_key,
-	}
-
-	try:
-		res = requests.get(url, params=params, timeout=10)
-		data = res.json() if res.content else {}
-
-		if res.status_code == 200 and data.get("status") == "OK":
-			rows = data.get("rows", [])
-			if rows and rows[0].get("elements", []) and rows[0]["elements"][0].get("status") == "OK":
-				return {
-					"status": "active",
-					"message": "Google Maps Distance Matrix API is active and operational.",
-				}
-
-		status = data.get("status", "ERROR")
-		error_msg = data.get("error_message") or status
-		if status in ["REQUEST_DENIED", "INVALID_REQUEST"]:
-			return {
-				"status": "invalid_key",
-				"message": f"Google Maps API error: {error_msg}",
-			}
-		elif status == "OVER_QUERY_LIMIT":
-			return {
-				"status": "quota_exceeded",
-				"message": "Google Maps daily query limit exceeded.",
-			}
-		else:
-			return {
-				"status": "error",
-				"message": f"Google Maps returned status: {error_msg}",
-			}
-	except requests.exceptions.Timeout:
-		return {
-			"status": "timeout",
-			"message": "Connection to Google Maps timed out.",
-		}
-	except Exception as e:
-		return {
-			"status": "error",
-			"message": f"Failed to reach Google Maps: {str(e)}",
-		}
-
-
-import frappe
-import requests
+from tq_erphr.geo import get_google_map_key
 
 
 @frappe.whitelist()
@@ -154,12 +88,9 @@ def check_google_maps_status(api_key=None):
     # Restrict API key validation to authorised administrators.
     frappe.only_for("System Manager")
 
-    if not api_key:
-        api_key = frappe.db.get_single_value(
-            "TQ ERPHRHR Settings", "map_key"
-        )
-
     api_key = str(api_key or "").strip()
+    if not api_key or set(api_key) == {"*"}:
+        api_key = get_google_map_key()
 
     if not api_key:
         return {
@@ -342,6 +273,70 @@ def check_google_maps_status(api_key=None):
             "status": "error",
             "message": "An unexpected Google Routes API error occurred.",
         }
+
+@frappe.whitelist()
+def check_google_maps_status_legacy(api_key=None):
+	"""
+	Check whether the Google Maps Distance Matrix API key is active and valid.
+	"""
+	api_key = str(api_key or "").strip()
+	if not api_key or set(api_key) == {"*"}:
+		api_key = get_google_map_key()
+
+	if not api_key:
+		return {
+			"status": "missing_key",
+			"message": "No Google Map Key configured.",
+		}
+
+	url = "https://maps.googleapis.com/maps/api/distancematrix/json"
+	params = {
+		"origins": "12.9716,77.5946",
+		"destinations": "12.9352,77.6245",
+		"mode": "driving",
+		"key": api_key,
+	}
+
+	try:
+		res = requests.get(url, params=params, timeout=10)
+		data = res.json() if res.content else {}
+
+		if res.status_code == 200 and data.get("status") == "OK":
+			rows = data.get("rows", [])
+			if rows and rows[0].get("elements", []) and rows[0]["elements"][0].get("status") == "OK":
+				return {
+					"status": "active",
+					"message": "Google Maps Distance Matrix API is active and operational.",
+				}
+
+		status = data.get("status", "ERROR")
+		error_msg = data.get("error_message") or status
+		if status in ["REQUEST_DENIED", "INVALID_REQUEST"]:
+			return {
+				"status": "invalid_key",
+				"message": f"Google Maps API error: {error_msg}",
+			}
+		elif status == "OVER_QUERY_LIMIT":
+			return {
+				"status": "quota_exceeded",
+				"message": "Google Maps daily query limit exceeded.",
+			}
+		else:
+			return {
+				"status": "error",
+				"message": f"Google Maps returned status: {error_msg}",
+			}
+	except requests.exceptions.Timeout:
+		return {
+			"status": "timeout",
+			"message": "Connection to Google Maps timed out.",
+		}
+	except Exception as e:
+		return {
+			"status": "error",
+			"message": f"Failed to reach Google Maps: {str(e)}",
+		}
+
 
 @frappe.whitelist()
 def check_osrm_status():

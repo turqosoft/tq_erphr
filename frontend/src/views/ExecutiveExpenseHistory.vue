@@ -647,6 +647,21 @@
 								</svg>
 							</button>
 						</div>
+
+						<!-- Backdated Draft Action Bar -->
+						<div
+							v-else-if="rec.docstatus === 0"
+							class="mt-3 pt-2.5 border-t border-amber-200/80 flex items-center justify-between"
+						>
+							<span class="text-[11px] font-semibold text-amber-800">Unended draft trip</span>
+							<button
+								type="button"
+								@click.stop="openEndDraftModal(rec)"
+								class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shadow-xs transition"
+							>
+								End &amp; Submit Trip
+							</button>
+						</div>
 					</div>
 				</div>
 
@@ -940,10 +955,79 @@
 			<template #actions>
 				<div class="w-full flex justify-end space-x-2">
 					<Button
+						v-if="currentDetailDoc && currentDetailDoc.docstatus === 0 && !isTripInProgress(currentDetailDoc)"
+						variant="solid"
+						theme="green"
+						@click="openEndDraftModal(currentDetailDoc)"
+					>
+						End &amp; Submit Trip
+					</Button>
+					<Button
 						variant="subtle"
 						@click="showDetailModal = false"
 					>
 						Close
+					</Button>
+				</div>
+			</template>
+		</Dialog>
+
+		<!-- ========================================================= -->
+		<!-- MODAL: END & SUBMIT BACKDATED DRAFT TRIP                  -->
+		<!-- ========================================================= -->
+		<Dialog v-model="showEndDraftModal" :options="{ size: 'md' }">
+			<template #body-title>
+				<div>
+					<h3 class="text-base font-bold text-slate-900">End &amp; Submit Draft Trip</h3>
+					<p class="text-[11px] text-slate-500 mt-0.5" v-if="endDraftTarget">
+						{{ formatDisplayDate(endDraftTarget.date) }} • {{ endDraftTarget.name }}
+					</p>
+				</div>
+			</template>
+
+			<template #body-content>
+				<div class="space-y-3 text-xs">
+					<div v-if="endDraftTarget" class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+						<div>
+							<span class="text-[10px] uppercase font-bold text-slate-400 block">Vehicle</span>
+							<span class="font-bold text-slate-800">{{ endDraftTarget.vehicle_type || 'Two Wheeler' }}</span>
+						</div>
+						<div class="text-right">
+							<span class="text-[10px] uppercase font-bold text-slate-400 block">Start Odometer</span>
+							<span class="font-mono font-bold text-slate-800">{{ endDraftTarget.start_odometerkm || 0 }} KM</span>
+						</div>
+					</div>
+
+					<div>
+						<label class="block text-xs font-bold text-slate-700 mb-1">End Odometer Reading (KM)</label>
+						<input
+							type="number"
+							step="0.1"
+							v-model="endDraftForm.end_odometerkm"
+							placeholder="e.g. 12500.0"
+							class="w-full px-3.5 py-2.5 text-xs rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 focus:border-teal-500 text-slate-900 font-mono"
+						/>
+					</div>
+
+					<div>
+						<label class="block text-xs font-bold text-slate-700 mb-1">End Remarks / Narration</label>
+						<textarea
+							v-model="endDraftForm.end_narration"
+							rows="2"
+							placeholder="Optional closing remarks..."
+							class="w-full px-3.5 py-2.5 text-xs rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 focus:border-teal-500 text-slate-900"
+						></textarea>
+					</div>
+				</div>
+			</template>
+
+			<template #actions>
+				<div class="w-full flex justify-end space-x-2">
+					<Button variant="subtle" @click="showEndDraftModal = false" :disabled="isEndingDraft">
+						Cancel
+					</Button>
+					<Button variant="solid" theme="green" @click="submitEndDraftTrip" :loading="isEndingDraft">
+						Confirm &amp; Submit
 					</Button>
 				</div>
 			</template>
@@ -1035,10 +1119,12 @@
 
 <script setup>
 import { ref, computed, onMounted } from "vue"
-import { useRouter } from "vue-router"
+import { useRoute, useRouter } from "vue-router"
 import { Dialog, Button, call } from "frappe-ui"
-import { eemDetailResource } from "@/data/eem"
+import { eemDetailResource, endTripResource, todayEemResource } from "@/data/eem"
+import { toast } from "@/utils/toast"
 
+const route = useRoute()
 const router = useRouter()
 
 // Filters state
@@ -1428,7 +1514,70 @@ function goToEem() {
 	router.push("/eem")
 }
 
+const showEndDraftModal = ref(false)
+const endDraftTarget = ref(null)
+const isEndingDraft = ref(false)
+const endDraftForm = ref({
+	end_odometerkm: "",
+	end_narration: "",
+})
+
+function openEndDraftModal(rec) {
+	endDraftTarget.value = rec
+	endDraftForm.value = {
+		end_odometerkm: rec.end_odometerkm && rec.end_odometerkm > 0 ? String(rec.end_odometerkm) : String(rec.start_odometerkm || 0),
+		end_narration: rec.end_narration || "",
+	}
+	showEndDraftModal.value = true
+}
+
+function getBrowserLocation() {
+	return new Promise((resolve) => {
+		if (!navigator.geolocation) {
+			resolve(null)
+			return
+		}
+		navigator.geolocation.getCurrentPosition(
+			(pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+			() => resolve(null),
+			{ enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+		)
+	})
+}
+
+async function submitEndDraftTrip() {
+	if (!endDraftTarget.value) return
+	isEndingDraft.value = true
+	try {
+		const coords = await getBrowserLocation()
+		if (!coords || (!coords.latitude && !coords.longitude)) {
+			toast.warning("GPS location is required to end the trip. Please enable location permissions.", "GPS Required")
+			return
+		}
+		await endTripResource.submit({
+			eem_name: endDraftTarget.value.name,
+			end_odometerkm: Number(endDraftForm.value.end_odometerkm) || 0,
+			end_lat: coords.latitude,
+			end_long: coords.longitude,
+			end_narration: endDraftForm.value.end_narration || "",
+			submit_doc: true,
+		})
+		toast.success(`Trip ${endDraftTarget.value.name} ended and submitted!`, "Trip Submitted")
+		showEndDraftModal.value = false
+		showDetailModal.value = false
+		await Promise.all([fetchHistory(), todayEemResource.fetch()])
+	} catch (err) {
+		console.error("Error ending draft trip:", err)
+		toast.error(err.messages?.[0] || err.message || "Failed to end and submit trip.", "End Trip Error")
+	} finally {
+		isEndingDraft.value = false
+	}
+}
+
 onMounted(() => {
+	if (route.query.status && ["in_progress", "all", "submitted", "draft"].includes(String(route.query.status))) {
+		selectedStatus.value = String(route.query.status)
+	}
 	fetchHistory()
 })
 </script>

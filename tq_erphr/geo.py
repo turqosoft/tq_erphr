@@ -1,6 +1,24 @@
 import math
 import requests
 import frappe
+from frappe.utils.password import get_decrypted_password
+
+
+def get_google_map_key():
+    """Return the decrypted Google Maps API key from TQ ERPHRHR Settings or site config."""
+    try:
+        key = get_decrypted_password(
+            "TQ ERPHRHR Settings", "TQ ERPHRHR Settings", "map_key", raise_exception=False
+        )
+        if key:
+            return str(key).strip()
+        raw = frappe.db.get_single_value("TQ ERPHRHR Settings", "map_key") or ""
+        raw = str(raw).strip()
+        if raw and set(raw) != {"*"}:
+            return raw
+    except Exception:
+        pass
+    return str(frappe.conf.get("google_map_key") or "").strip()
 
 
 def get_routing_settings():
@@ -12,7 +30,7 @@ def get_routing_settings():
     try:
         provider = frappe.db.get_single_value("TQ ERPHRHR Settings", "routing_provider") or "OpenRouteService"
         ors_key = frappe.db.get_single_value("TQ ERPHRHR Settings", "ors_api_key") or ""
-        google_key = frappe.db.get_single_value("TQ ERPHRHR Settings", "map_key") or ""
+        google_key = get_google_map_key()
     except Exception:
         pass
 

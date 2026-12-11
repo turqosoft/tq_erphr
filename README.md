@@ -543,3 +543,11 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - Map display enhancements on Google map
 #### Bug Fixes
 -
+### v1.1.38 (2026-12-11)
+
+#### New Features
+- 
+#### Improvements
+- Settings: Close previous expense entries before starting new, Ability toupdate actual distance covered.
+#### Bug Fixes
+-

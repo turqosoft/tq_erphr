@@ -153,6 +153,26 @@
 							</div>
 						</div>
 
+						<div
+							v-if="unendedPreviousTrip"
+							class="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 space-y-1.5"
+						>
+							<p class="text-xs font-bold flex items-center gap-1.5">
+								<span>⚠️</span>
+								<span>Previous Trip Not Ended</span>
+							</p>
+							<p class="text-[11px] leading-relaxed text-rose-800">
+								Your trip from <strong>{{ unendedPreviousTrip.formatted_date }}</strong> ({{ unendedPreviousTrip.name }}) has not been ended yet. Please end and submit it before starting today's travel day.
+							</p>
+							<button
+								type="button"
+								@click="router.push('/eem/history?status=draft')"
+								class="mt-1 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shadow-xs transition"
+							>
+								<span>End Previous Trip in History →</span>
+							</button>
+						</div>
+
 						<!-- Vehicle Type Selection (Mobile 3-Card Grid) -->
 						<div class="space-y-1.5">
 							<label class="block text-xs font-bold text-slate-700">Select Vehicle Type <span class="text-rose-500">*</span></label>
@@ -223,8 +243,8 @@
 						<!-- Start Trip Action Button -->
 						<button
 							@click="submitStartTrip"
-							:disabled="isSubmittingStart"
-							class="w-full py-3.5 px-4 rounded-2xl font-bold text-sm bg-gradient-to-r from-teal-600 to-teal-500 hover:from-teal-500 hover:to-teal-400 text-white shadow-md shadow-teal-600/20 flex items-center justify-center space-x-2 active:scale-[0.98] transition disabled:opacity-75"
+							:disabled="isSubmittingStart || Boolean(unendedPreviousTrip)"
+							class="w-full py-3.5 px-4 rounded-2xl font-bold text-sm bg-gradient-to-r from-teal-600 to-teal-500 hover:from-teal-500 hover:to-teal-400 text-white shadow-md shadow-teal-600/20 flex items-center justify-center space-x-2 active:scale-[0.98] transition disabled:opacity-60 disabled:cursor-not-allowed"
 						>
 							<svg
 								v-if="isSubmittingStart"
@@ -378,7 +398,7 @@
 												<div class="flex flex-col items-end gap-0.5">
 													<!-- Actual Distance entered by salesperson -->
 													<span
-														v-if="visit.actual_distance !== undefined && visit.actual_distance !== null"
+														v-if="enableActualDistance && visit.actual_distance !== undefined && visit.actual_distance !== null"
 														class="text-teal-800 font-bold font-mono text-[10px] bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200 inline-flex items-center gap-1 shadow-2xs"
 														title="Actual Distance entered by Salesperson"
 													>
@@ -589,7 +609,7 @@
 										<span class="font-bold text-slate-900">{{ v.customer || v.site || 'Site' }}</span>
 										<span class="text-[10px] text-slate-500 block truncate">{{ v.site || v.location_name || '-' }}</span>
 									</div>
-									<span class="text-teal-700 font-mono font-bold text-[11px] bg-teal-50 px-2 py-0.5 rounded-lg border border-teal-100">{{ v.actual_distance || 0 }} km</span>
+									<span v-if="enableActualDistance" class="text-teal-700 font-mono font-bold text-[11px] bg-teal-50 px-2 py-0.5 rounded-lg border border-teal-100">{{ v.actual_distance || 0 }} km</span>
 								</div>
 							</div>
 						</div>
@@ -906,7 +926,7 @@
 					</div>
 
 					<!-- Distance in KM -->
-					<div>
+					<div v-if="enableActualDistance">
 						<div class="flex items-center justify-between mb-1">
 							<label class="block text-xs font-bold text-slate-700">Actual Distance (KM)</label>
 							<span
@@ -1772,6 +1792,13 @@ const expensesList = computed(() => eemDoc.value?.employee_expense_tracking || [
 const customersList = computed(() => customersResource.data || [])
 const expenseTypesList = computed(() => expenseTypesResource.data || ["Food", "Toll", "Parking", "Fuel", "Other"])
 const historyRecords = computed(() => eemHistoryResource.data || [])
+const enableActualDistance = computed(() => {
+	return Boolean(eemData.value?.enable_actual_distance)
+})
+const unendedPreviousTrip = computed(() => {
+	if (eemData.value?.allow_start_with_unended_trip) return null
+	return eemData.value?.unended_previous_trip || null
+})
 
 const selectedCustomerDetails = ref(null)
 
@@ -2367,7 +2394,7 @@ async function submitSiteVisit() {
 				contact_number: siteVisitForm.value.contact_number,
 				address: siteVisitForm.value.address,
 				remarks: siteVisitForm.value.remarks,
-				actual_distance: siteVisitForm.value.actual_distance !== "" ? Number(siteVisitForm.value.actual_distance) : null,
+				actual_distance: enableActualDistance.value && siteVisitForm.value.actual_distance !== "" ? Number(siteVisitForm.value.actual_distance) : null,
 			})
 
 			showSiteVisitModal.value = false
@@ -2403,7 +2430,7 @@ async function submitSiteVisit() {
 			contact_number: siteVisitForm.value.contact_number,
 			address: siteVisitForm.value.address,
 			remarks: siteVisitForm.value.remarks,
-			actual_distance: Number(siteVisitForm.value.actual_distance) || 0,
+			actual_distance: enableActualDistance.value ? (Number(siteVisitForm.value.actual_distance) || 0) : 0,
 			latitude: coords.latitude,
 			longitude: coords.longitude,
 		})
