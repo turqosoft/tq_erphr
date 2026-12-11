@@ -546,8 +546,9 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 ### v1.1.38 (2026-12-11)
 
 #### New Features
-- 
+- Workflow management for expense management
 #### Improvements
-- Settings: Close previous expense entries before starting new, Ability toupdate actual distance covered.
+- Settings: Close previous expense entries before starting new, Ability to update actual distance covered.
 #### Bug Fixes
 -
+

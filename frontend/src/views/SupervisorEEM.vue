@@ -523,6 +523,15 @@
 										</svg>
 									</a>
 
+									<!-- Workflow State Badge -->
+									<span
+										v-if="trip.workflow_state"
+										class="px-2 py-0.5 rounded-full text-[10px] font-bold"
+										:class="getWorkflowBadgeClass(trip.workflow_state)"
+									>
+										{{ trip.workflow_state }}
+									</span>
+
 									<!-- Status Badge -->
 									<div
 										class="px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 shadow-2xs"
@@ -591,7 +600,17 @@
 								</div>
 
 								<!-- Card Action Buttons -->
-								<div class="flex items-center gap-2 pt-1">
+								<div class="flex flex-wrap items-center gap-2 pt-1">
+									<button
+										v-for="action in (trip.workflow_actions || [])"
+										:key="action"
+										@click.stop="handleWorkflowAction(trip.eem_name, action)"
+										:disabled="workflowLoadingKey === `${trip.eem_name}:${action}`"
+										class="py-2.5 px-3 rounded-xl text-xs font-bold active:scale-98 transition flex items-center justify-center gap-1 cursor-pointer shadow-xs disabled:opacity-60"
+										:class="getWorkflowActionButtonClass(action)"
+									>
+										<span>{{ workflowLoadingKey === `${trip.eem_name}:${action}` ? 'Wait...' : action }}</span>
+									</button>
 									<button
 										@click="viewTripDetail(trip.eem_name)"
 										class="flex-1 py-2.5 px-3 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold active:scale-98 transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
@@ -661,6 +680,13 @@
 									:class="getStatusBadgeClass(selectedDetailTrip.trip_status)"
 								>
 									{{ getStatusLabel(selectedDetailTrip.trip_status) }}
+								</span>
+								<span
+									v-if="selectedDetailTrip.workflow_state"
+									class="px-2 py-0.5 rounded-full text-[10px] font-bold"
+									:class="getWorkflowBadgeClass(selectedDetailTrip.workflow_state)"
+								>
+									{{ selectedDetailTrip.workflow_state }}
 								</span>
 							</div>
 							<p class="text-[11px] text-slate-500 mt-0.5">
@@ -879,10 +905,20 @@
 					</div>
 
 					<!-- Modal Footer -->
-					<div class="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
+					<div class="p-4 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center gap-2">
+						<button
+							v-for="action in (selectedDetailTrip.workflow_actions || [])"
+							:key="action"
+							@click="handleWorkflowAction(selectedDetailTrip.name, action)"
+							:disabled="workflowLoadingKey === `${selectedDetailTrip.name}:${action}`"
+							class="flex-1 py-2.5 px-3 rounded-xl font-bold text-xs transition cursor-pointer shadow-xs disabled:opacity-60"
+							:class="getWorkflowActionButtonClass(action)"
+						>
+							{{ workflowLoadingKey === `${selectedDetailTrip.name}:${action}` ? 'Processing...' : action }}
+						</button>
 						<button
 							@click="selectedDetailTrip = null"
-							class="w-full py-2.5 bg-teal-700 hover:bg-teal-800 text-white rounded-xl font-bold text-xs transition cursor-pointer shadow-xs"
+							class="flex-1 py-2.5 px-3 bg-teal-700 hover:bg-teal-800 text-white rounded-xl font-bold text-xs transition cursor-pointer shadow-xs"
 						>
 							Close
 						</button>
@@ -906,8 +942,10 @@
 <script setup>
 import { ref, computed, onMounted } from "vue"
 import { useRouter } from "vue-router"
+import { call } from "frappe-ui"
 import { employeeResource } from "@/data/employee"
 import { todayEemResource, supervisorEemDashboardResource, supervisorTeamTripDetailResource } from "@/data/eem"
+import { toast } from "@/utils/toast"
 import BottomNavBar from "@/components/BottomNavBar.vue"
 
 const router = useRouter()
@@ -1115,12 +1153,52 @@ function formatDateTime(timeStr) {
 	}
 }
 
+const workflowLoadingKey = ref("")
+
+async function handleWorkflowAction(eemName, action) {
+	if (!eemName || !action || workflowLoadingKey.value) return
+	workflowLoadingKey.value = `${eemName}:${action}`
+	try {
+		const res = await call("tq_erphr.pwa_api.apply_eem_workflow_action", {
+			eem_name: eemName,
+			action,
+		})
+		toast.success(`Trip ${eemName} marked as ${res?.workflow_state || action}.`, "Workflow Updated")
+		fetchDashboardData()
+		if (selectedDetailTrip.value && selectedDetailTrip.value.name === eemName) {
+			await viewTripDetail(eemName)
+		}
+	} catch (err) {
+		console.error("Workflow action failed:", err)
+		toast.error(err.messages?.[0] || err.message || `Failed to ${action} trip.`, "Workflow Error")
+	} finally {
+		workflowLoadingKey.value = ""
+	}
+}
+
+function getWorkflowBadgeClass(state) {
+	const s = (state || "").toLowerCase()
+	if (s.includes("approve")) return "bg-emerald-100 text-emerald-800 border border-emerald-200"
+	if (s.includes("reject")) return "bg-rose-100 text-rose-800 border border-rose-200"
+	if (s.includes("pend")) return "bg-amber-100 text-amber-800 border border-amber-200"
+	return "bg-slate-100 text-slate-700 border border-slate-200"
+}
+
+function getWorkflowActionButtonClass(action) {
+	const a = (action || "").toLowerCase()
+	if (a.includes("approve")) return "bg-emerald-600 hover:bg-emerald-700 text-white"
+	if (a.includes("reject")) return "bg-rose-600 hover:bg-rose-700 text-white"
+	return "bg-amber-600 hover:bg-amber-700 text-white"
+}
+
 function getStatusLabel(status) {
 	switch (status) {
 		case "IN_PROGRESS":
 			return isToday.value ? "On Trip" : "Active"
 		case "COMPLETED":
 			return "Done"
+		case "REJECTED":
+			return "Rejected"
 		case "READY_TO_SUBMIT":
 			return "Trip Ended"
 		case "NOT_STARTED":
@@ -1136,6 +1214,8 @@ function getStatusBadgeClass(status) {
 			return "bg-emerald-100 text-emerald-800 border border-emerald-200"
 		case "COMPLETED":
 			return "bg-blue-100 text-blue-800 border border-blue-200"
+		case "REJECTED":
+			return "bg-rose-100 text-rose-800 border border-rose-200"
 		case "READY_TO_SUBMIT":
 			return "bg-amber-100 text-amber-800 border border-amber-200"
 		case "NOT_STARTED":
@@ -1151,6 +1231,8 @@ function getStatusDotClass(status) {
 			return "bg-emerald-500"
 		case "COMPLETED":
 			return "bg-blue-500"
+		case "REJECTED":
+			return "bg-rose-500"
 		case "READY_TO_SUBMIT":
 			return "bg-amber-500"
 		case "NOT_STARTED":

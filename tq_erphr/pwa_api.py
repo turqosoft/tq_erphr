@@ -667,7 +667,7 @@ def validate_sales_person(employee_name: str):
 
 
 @frappe.whitelist()
-def start_eem_trip(vehicle_type: str = "Two Wheeler", start_odometerkm: float = 0, start_lat=None, start_long=None) -> dict:
+def start_eem_trip(vehicle_type: str = "Two Wheeler", start_odometerkm: float = 0, start_lat=None, start_long=None, eem_name: str = None) -> dict:
 	current_user = frappe.session.user
 	if not current_user or current_user == "Guest":
 		frappe.throw(_("Not logged in"), frappe.AuthenticationError)
@@ -699,7 +699,7 @@ def start_eem_trip(vehicle_type: str = "Two Wheeler", start_odometerkm: float = 
 	if eem_name:
 		eem_doc = frappe.get_doc("Executive Expense Manager", eem_name)
 		if eem_doc.employee != employee:
-			frappe.throw(_("You are not authorized to end this trip."), frappe.PermissionError)
+			frappe.throw(_("You are not authorized to start or update this trip."), frappe.PermissionError)
 		if eem_doc.docstatus != 0:
 			frappe.throw(_("This trip ({0}) is already submitted or cancelled.").format(eem_name))
 	else:
@@ -1136,6 +1136,7 @@ def get_eem_history(limit: int = 10, limit_start: int = 0, from_date: str = None
 			"total_other_expenses",
 			"total_expense",
 			"expense_claim_status",
+			"workflow_state",
 			"docstatus",
 			"creation",
 			"modified",
@@ -1545,8 +1546,8 @@ def get_customer_detail(customer_name: str) -> dict:
 @frappe.whitelist()
 def get_subordinate_sales_persons(current_user: str = None) -> list:
 	"""
-	Returns all Sales Persons reporting to the current user directly or via Sales Person tree / Employee reports_to.
-	If user is Administrator, System Manager, HR Manager or Sales Manager, includes all sales persons in the company.
+	Returns all Sales Persons reporting to the current user via the Sales Person hierarchy (lft/rgt)
+	or Employee reports_to. Only Administrator falls back to all non-group sales persons.
 	"""
 	if not current_user:
 		current_user = frappe.session.user
@@ -1577,22 +1578,21 @@ def get_subordinate_sales_persons(current_user: str = None) -> list:
 
 	subordinate_sp_names = set()
 
-	# 1. Check direct & indirect children in Sales Person hierarchy
+	# 1. Check all descendants in Sales Person hierarchy (NestedSet lft/rgt)
 	if sales_person:
-		children = frappe.get_all(
-			"Sales Person",
-			filters={"parent_sales_person": sales_person, "enabled": 1},
-			pluck="name",
-		)
-		for ch in children:
-			subordinate_sp_names.add(ch)
-			sub_children = frappe.get_all(
+		sp_bounds = frappe.db.get_value("Sales Person", sales_person, ["lft", "rgt"], as_dict=True)
+		if sp_bounds and sp_bounds.get("lft") is not None and sp_bounds.get("rgt") is not None:
+			descendants = frappe.get_all(
 				"Sales Person",
-				filters={"parent_sales_person": ch, "enabled": 1},
+				filters={
+					"lft": [">", sp_bounds.lft],
+					"rgt": ["<", sp_bounds.rgt],
+					"enabled": 1,
+				},
 				pluck="name",
 			)
-			for sc in sub_children:
-				subordinate_sp_names.add(sc)
+			for d in descendants:
+				subordinate_sp_names.add(d)
 
 	# 2. Check Employees reporting to this employee who are Sales Persons
 	if employee:
@@ -1610,10 +1610,8 @@ def get_subordinate_sales_persons(current_user: str = None) -> list:
 			for sp in rep_sps:
 				subordinate_sp_names.add(sp)
 
-	# 3. If Administrator, System Manager, HR Manager, or Sales Manager, include all non-group sales persons
-	roles = set(frappe.get_roles(current_user))
-	is_admin_or_manager = current_user == "Administrator" or bool(roles.intersection({"System Manager", "HR Manager", "Sales Manager", "Sales Master Manager"}))
-	if is_admin_or_manager and not subordinate_sp_names:
+	# 3. Administrator fallback when no hierarchy subordinates exist
+	if current_user == "Administrator" and not subordinate_sp_names:
 		all_sps = frappe.get_all("Sales Person", filters={"enabled": 1, "is_group": 0}, pluck="name")
 		for sp in all_sps:
 			if sp != sales_person:
@@ -1747,7 +1745,6 @@ def get_supervisor_eem_dashboard(
 	eem_filters = {
 		"employee": ["in", target_employees] if target_employees else [""],
 		"date": target_date,
-		"docstatus": ["!=", 2],
 	}
 
 	eem_records = frappe.get_all(
@@ -1776,6 +1773,7 @@ def get_supervisor_eem_dashboard(
 			"total_other_expenses",
 			"total_expense",
 			"expense_claim_status",
+			"workflow_state",
 			"docstatus",
 			"creation",
 			"modified",
@@ -1783,7 +1781,11 @@ def get_supervisor_eem_dashboard(
 		order_by="start_time desc, modified desc",
 	)
 
-	eem_by_emp = {r.employee: r for r in eem_records}
+	eem_by_emp = {}
+	for r in eem_records:
+		existing = eem_by_emp.get(r.employee)
+		if not existing or (existing.docstatus == 2 and r.docstatus != 2):
+			eem_by_emp[r.employee] = r
 
 	eem_names = [r.name for r in eem_records]
 	site_visits_by_eem = {}
@@ -1847,7 +1849,10 @@ def get_supervisor_eem_dashboard(
 				and float(eem_doc.get("end_odometerkm") or 0) >= float(eem_doc.get("start_odometerkm") or 0)
 			)
 
-			if eem_doc.docstatus == 1:
+			if eem_doc.docstatus == 2:
+				trip_status = "REJECTED"
+				completed_count += 1
+			elif eem_doc.docstatus == 1:
 				trip_status = "COMPLETED"
 				completed_count += 1
 			elif has_ended:
@@ -1889,6 +1894,8 @@ def get_supervisor_eem_dashboard(
 				"total_other_expenses": float(eem_doc.total_other_expenses or 0.0),
 				"total_expense": claim_val,
 				"docstatus": eem_doc.docstatus,
+				"workflow_state": eem_doc.get("workflow_state") or "",
+				"workflow_actions": _get_eem_workflow_actions(eem_doc.name),
 				"site_visits": sites,
 				"site_visits_count": len(sites),
 			}
@@ -1920,6 +1927,8 @@ def get_supervisor_eem_dashboard(
 				"total_distance": 0,
 				"total_expense": 0,
 				"docstatus": 0,
+				"workflow_state": "",
+				"workflow_actions": [],
 				"site_visits": [],
 				"site_visits_count": 0,
 			})
@@ -1982,7 +1991,9 @@ def get_supervisor_team_eem_detail(eem_name: str) -> dict:
 		and float(doc.end_odometerkm or 0) >= float(doc.start_odometerkm or 0)
 	)
 
-	if doc.docstatus == 1:
+	if doc.docstatus == 2:
+		doc_dict["trip_status"] = "REJECTED"
+	elif doc.docstatus == 1:
 		doc_dict["trip_status"] = "COMPLETED"
 	elif has_ended:
 		doc_dict["trip_status"] = "READY_TO_SUBMIT"
@@ -1991,7 +2002,54 @@ def get_supervisor_team_eem_detail(eem_name: str) -> dict:
 	else:
 		doc_dict["trip_status"] = "NOT_STARTED"
 
+	doc_dict["workflow_state"] = doc.get("workflow_state") or ""
+	doc_dict["workflow_actions"] = _get_eem_workflow_actions(doc)
+
 	return doc_dict
+
+
+def _get_eem_workflow_actions(eem_doc_or_name) -> list:
+	"""Return workflow action names available to the current user for an EEM doc."""
+	try:
+		from frappe.model.workflow import get_transitions
+
+		doc = (
+			frappe.get_doc("Executive Expense Manager", eem_doc_or_name)
+			if isinstance(eem_doc_or_name, str)
+			else eem_doc_or_name
+		)
+		return [t.get("action") for t in get_transitions(doc) if t.get("action")]
+	except Exception:
+		return []
+
+
+@frappe.whitelist()
+def apply_eem_workflow_action(eem_name: str, action: str) -> dict:
+	current_user = frappe.session.user
+	if not current_user or current_user == "Guest":
+		frappe.throw(_("Not logged in"), frappe.AuthenticationError)
+
+	if not eem_name or not action:
+		frappe.throw(_("Trip name and workflow action are required."))
+
+	from frappe.model.workflow import apply_workflow, get_transitions
+
+	doc = frappe.get_doc("Executive Expense Manager", eem_name)
+	allowed_actions = [t.get("action") for t in get_transitions(doc) if t.get("action")]
+	if action not in allowed_actions:
+		frappe.throw(
+			_("You are not permitted to perform '{0}' on {1} in its current state ({2}).").format(
+				action, eem_name, doc.get("workflow_state") or doc.docstatus
+			),
+			frappe.PermissionError,
+		)
+
+	updated_doc = apply_workflow(doc, action)
+	return {
+		"eem_name": updated_doc.name,
+		"workflow_state": updated_doc.get("workflow_state") or "",
+		"docstatus": updated_doc.docstatus,
+	}
 
 
 @frappe.whitelist()
@@ -2351,12 +2409,7 @@ def _get_supervisor_team_context(current_user=None):
 			)
 
 	subordinates = get_subordinate_sales_persons(current_user)
-
-	roles = set(frappe.get_roles(current_user))
-	is_admin_or_manager = current_user == "Administrator" or bool(
-		roles.intersection({"System Manager", "Sales Manager", "Sales Master Manager", "HR Manager"})
-	)
-	is_supervisor = bool(subordinates) or is_admin_or_manager or bool(my_sp)
+	is_supervisor = bool(subordinates)
 
 	team_members = []
 	seen_sps = set()

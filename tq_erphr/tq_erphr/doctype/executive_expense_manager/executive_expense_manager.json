@@ -74,13 +74,13 @@
             "fieldname": "start_lat",
             "fieldtype": "Float",
             "label": "Start Latitude",
-            "precision": "7"
+            "precision": "15"
         },
         {
             "fieldname": "start_long",
             "fieldtype": "Float",
             "label": "Start Longitude",
-            "precision": "7"
+            "precision": "15"
         },
         {
             "fieldname": "end_time",
@@ -91,7 +91,7 @@
             "fieldname": "end_lat",
             "fieldtype": "Float",
             "label": "End Latitude",
-            "precision": "7"
+            "precision": "15"
         },
         {
             "fieldname": "vehicle_type",
@@ -103,7 +103,7 @@
             "fieldname": "end_long",
             "fieldtype": "Float",
             "label": "End Longitude",
-            "precision": "7"
+            "precision": "15"
         },
         {
             "fieldname": "total_distance",
