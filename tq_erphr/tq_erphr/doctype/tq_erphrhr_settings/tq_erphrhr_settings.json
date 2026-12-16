@@ -19,7 +19,8 @@
         "other_rate_per_km",
         "travel_expense_type",
         "enable_actual_distance",
-        "allow_start_with_unended_trip"
+        "allow_start_with_unended_trip",
+        "mandatory_expense_to_end_trip"
     ],
     "fields": [
         {
@@ -110,6 +111,13 @@
             "fieldname": "allow_start_with_unended_trip",
             "fieldtype": "Check",
             "label": "Allow Start Trip If Previous Trip Not Ended"
+        },
+        {
+            "default": "0",
+            "description": "If checked, employees must add at least one expense entry before ending a travel day.",
+            "fieldname": "mandatory_expense_to_end_trip",
+            "fieldtype": "Check",
+            "label": "Mandatory Expense Entry to End Trip"
         }
     ],
     "icon": "fa fa-cog",

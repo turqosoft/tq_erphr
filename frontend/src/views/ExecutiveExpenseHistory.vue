@@ -651,16 +651,26 @@
 						<!-- Backdated Draft Action Bar -->
 						<div
 							v-else-if="rec.docstatus === 0"
-							class="mt-3 pt-2.5 border-t border-amber-200/80 flex items-center justify-between"
+							class="mt-3 pt-2.5 border-t border-amber-200/80 flex flex-wrap items-center justify-between gap-2"
 						>
 							<span class="text-[11px] font-semibold text-amber-800">Unended draft trip</span>
-							<button
-								type="button"
-								@click.stop="openEndDraftModal(rec)"
-								class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shadow-xs transition"
-							>
-								End &amp; Submit Trip
-							</button>
+							<div class="flex items-center gap-1.5">
+								<button
+									v-if="mandatoryExpenseToEndTrip"
+									type="button"
+									@click.stop="openDraftExpenseModal(rec)"
+									class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 text-[11px] font-bold shadow-2xs transition"
+								>
+									+ Expense
+								</button>
+								<button
+									type="button"
+									@click.stop="openEndDraftModal(rec)"
+									class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold shadow-xs transition"
+								>
+									End &amp; Submit Trip
+								</button>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -953,7 +963,14 @@
 			</template>
 
 			<template #actions>
-				<div class="w-full flex justify-end space-x-2">
+				<div class="w-full flex flex-wrap justify-end gap-2">
+					<Button
+						v-if="mandatoryExpenseToEndTrip && currentDetailDoc && currentDetailDoc.docstatus === 0 && !isTripInProgress(currentDetailDoc)"
+						variant="outline"
+						@click="openDraftExpenseModal(currentDetailDoc)"
+					>
+						+ Add Expense
+					</Button>
 					<Button
 						v-if="currentDetailDoc && currentDetailDoc.docstatus === 0 && !isTripInProgress(currentDetailDoc)"
 						variant="solid"
@@ -967,6 +984,68 @@
 						@click="showDetailModal = false"
 					>
 						Close
+					</Button>
+				</div>
+			</template>
+		</Dialog>
+
+		<!-- ========================================================= -->
+		<!-- MODAL: ADD EXPENSE TO BACKDATED DRAFT TRIP                -->
+		<!-- ========================================================= -->
+		<Dialog v-model="showDraftExpenseModal" :options="{ size: 'md' }">
+			<template #body-title>
+				<div>
+					<h3 class="text-base font-bold text-slate-900">Add Expense to Draft Trip</h3>
+					<p class="text-[11px] text-slate-500 mt-0.5" v-if="draftExpenseTarget">
+						{{ formatDisplayDate(draftExpenseTarget.date) }} • {{ draftExpenseTarget.name }}
+					</p>
+				</div>
+			</template>
+
+			<template #body-content>
+				<div class="space-y-3 text-xs">
+					<div>
+						<label class="block text-xs font-bold text-slate-700 mb-1">Expense Type <span class="text-rose-500">*</span></label>
+						<select
+							v-model="draftExpenseForm.expense_type"
+							class="w-full px-3.5 py-2.5 text-xs rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 focus:border-teal-500 text-slate-900"
+						>
+							<option v-for="t in expenseTypesList" :key="t.name || t" :value="t.name || t">
+								{{ t.name || t }}
+							</option>
+						</select>
+					</div>
+
+					<div>
+						<label class="block text-xs font-bold text-slate-700 mb-1">Amount (₹) <span class="text-rose-500">*</span></label>
+						<input
+							type="number"
+							step="0.01"
+							v-model="draftExpenseForm.amount"
+							placeholder="e.g. 150.00"
+							class="w-full px-3.5 py-2.5 text-xs rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 focus:border-teal-500 text-slate-900 font-mono"
+						/>
+					</div>
+
+					<div>
+						<label class="block text-xs font-bold text-slate-700 mb-1">Description / Notes</label>
+						<textarea
+							v-model="draftExpenseForm.description"
+							rows="2"
+							placeholder="Optional expense details..."
+							class="w-full px-3.5 py-2.5 text-xs rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 focus:border-teal-500 text-slate-900"
+						></textarea>
+					</div>
+				</div>
+			</template>
+
+			<template #actions>
+				<div class="w-full flex justify-end space-x-2">
+					<Button variant="subtle" @click="showDraftExpenseModal = false" :disabled="isAddingDraftExpense">
+						Cancel
+					</Button>
+					<Button variant="solid" theme="green" @click="submitDraftExpense" :loading="isAddingDraftExpense">
+						Save Expense
 					</Button>
 				</div>
 			</template>
@@ -1007,6 +1086,38 @@
 							placeholder="e.g. 12500.0"
 							class="w-full px-3.5 py-2.5 text-xs rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 focus:border-teal-500 text-slate-900 font-mono"
 						/>
+					</div>
+
+					<div v-if="enableActualDistance">
+						<label class="block text-xs font-bold text-slate-700 mb-1">Return Leg Distance (Last Site to Home) (KM)</label>
+						<input
+							type="number"
+							step="0.1"
+							v-model="endDraftForm.actual_end_distance"
+							placeholder="Distance from last site to home (0.0)"
+							class="w-full px-3.5 py-2.5 text-xs rounded-2xl bg-slate-50 border border-slate-200 focus:bg-white focus:outline-none focus:ring-4 focus:ring-teal-500/15 focus:border-teal-500 text-slate-900 font-mono"
+						/>
+						<p class="text-[10px] text-slate-400 mt-1">Actual distance from your last site visit to home/base.</p>
+					</div>
+
+					<div v-if="needsExpenseInEndDraftModal" class="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+						<p class="text-[11px] font-bold text-amber-900">Expense Entry Required to End Trip</p>
+						<div class="grid grid-cols-2 gap-2">
+							<div>
+								<label class="block text-[11px] font-bold text-slate-700 mb-1">Expense Type <span class="text-rose-500">*</span></label>
+								<select v-model="endDraftForm.expense_type" class="w-full px-3 py-2 text-xs rounded-xl bg-white border border-slate-200 text-slate-900">
+									<option v-for="t in expenseTypesList" :key="t.name || t" :value="t.name || t">{{ t.name || t }}</option>
+								</select>
+							</div>
+							<div>
+								<label class="block text-[11px] font-bold text-slate-700 mb-1">Amount (₹) <span class="text-rose-500">*</span></label>
+								<input type="number" step="0.01" v-model="endDraftForm.expense_amount" placeholder="e.g. 150" class="w-full px-3 py-2 text-xs rounded-xl bg-white border border-slate-200 text-slate-900 font-mono" />
+							</div>
+						</div>
+						<div>
+							<label class="block text-[11px] font-bold text-slate-700 mb-1">Expense Notes</label>
+							<input type="text" v-model="endDraftForm.expense_description" placeholder="Optional expense details..." class="w-full px-3 py-2 text-xs rounded-xl bg-white border border-slate-200 text-slate-900" />
+						</div>
 					</div>
 
 					<div>
@@ -1121,7 +1232,7 @@
 import { ref, computed, onMounted } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { Dialog, Button, call } from "frappe-ui"
-import { eemDetailResource, endTripResource, todayEemResource } from "@/data/eem"
+import { eemDetailResource, endTripResource, todayEemResource, addEemExpenseResource, expenseTypesResource } from "@/data/eem"
 import { toast } from "@/utils/toast"
 
 const route = useRoute()
@@ -1514,19 +1625,91 @@ function goToEem() {
 	router.push("/eem")
 }
 
+const expenseTypesList = computed(() => expenseTypesResource.data || ["Food", "Toll", "Parking", "Fuel", "Other"])
+const showDraftExpenseModal = ref(false)
+const draftExpenseTarget = ref(null)
+const isAddingDraftExpense = ref(false)
+const draftExpenseForm = ref({
+	expense_type: "",
+	amount: "",
+	description: "",
+})
+
+function openDraftExpenseModal(rec) {
+	draftExpenseTarget.value = rec
+	if (!expenseTypesResource.data && !expenseTypesResource.loading) {
+		expenseTypesResource.fetch()
+	}
+	const firstType = expenseTypesList.value[0]?.name || expenseTypesList.value[0] || "Food"
+	draftExpenseForm.value = {
+		expense_type: firstType,
+		amount: "",
+		description: "",
+	}
+	showDraftExpenseModal.value = true
+}
+
+async function submitDraftExpense() {
+	if (!draftExpenseTarget.value) return
+	const amt = Number(draftExpenseForm.value.amount)
+	if (!amt || amt <= 0) {
+		toast.warning("Please enter a valid expense amount greater than 0.", "Invalid Amount")
+		return
+	}
+	isAddingDraftExpense.value = true
+	try {
+		await addEemExpenseResource.submit({
+			eem_name: draftExpenseTarget.value.name,
+			expense_type: draftExpenseForm.value.expense_type || "Other",
+			amount: amt,
+			description: draftExpenseForm.value.description || "",
+		})
+		toast.success(`Expense added to ${draftExpenseTarget.value.name}.`, "Expense Saved")
+		showDraftExpenseModal.value = false
+		await fetchHistory()
+		if (showDetailModal.value && currentDetailDoc.value?.name === draftExpenseTarget.value.name) {
+			await viewTripDetail(draftExpenseTarget.value)
+		}
+	} catch (err) {
+		console.error("Error adding expense to draft trip:", err)
+		toast.error(err.messages?.[0] || err.message || "Failed to add expense.", "Expense Error")
+	} finally {
+		isAddingDraftExpense.value = false
+	}
+}
+
+const enableActualDistance = computed(() => Boolean(todayEemResource.data?.enable_actual_distance))
+const mandatoryExpenseToEndTrip = computed(() => Boolean(todayEemResource.data?.mandatory_expense_to_end_trip))
 const showEndDraftModal = ref(false)
 const endDraftTarget = ref(null)
 const isEndingDraft = ref(false)
 const endDraftForm = ref({
 	end_odometerkm: "",
+	actual_end_distance: "",
 	end_narration: "",
+	expense_type: "",
+	expense_amount: "",
+	expense_description: "",
+})
+const needsExpenseInEndDraftModal = computed(() => {
+	const rec = endDraftTarget.value
+	if (!rec || !mandatoryExpenseToEndTrip.value) return false
+	return !((rec.expenses_count || 0) > 0 || (rec.employee_expense_tracking && rec.employee_expense_tracking.length > 0))
 })
 
 function openEndDraftModal(rec) {
+	todayEemResource.fetch()
+	if (!expenseTypesResource.data && !expenseTypesResource.loading) {
+		expenseTypesResource.fetch()
+	}
 	endDraftTarget.value = rec
 	endDraftForm.value = {
 		end_odometerkm: rec.end_odometerkm && rec.end_odometerkm > 0 ? String(rec.end_odometerkm) : String(rec.start_odometerkm || 0),
+		actual_end_distance: rec.actual_end_distance && rec.actual_end_distance > 0 ? String(rec.actual_end_distance) : "",
 		end_narration: rec.end_narration || "",
+		expense_type: expenseTypesList.value[0]?.name || expenseTypesList.value[0] || "Food",
+		expense_amount: "",
+		expense_description: "",
 	}
 	showEndDraftModal.value = true
 }
@@ -1547,6 +1730,13 @@ function getBrowserLocation() {
 
 async function submitEndDraftTrip() {
 	if (!endDraftTarget.value) return
+	if (needsExpenseInEndDraftModal.value) {
+		const expAmt = Number(endDraftForm.value.expense_amount)
+		if (!expAmt || expAmt <= 0) {
+			toast.warning("Please enter a valid expense amount greater than 0 to end this trip.", "Expense Required")
+			return
+		}
+	}
 	isEndingDraft.value = true
 	try {
 		const coords = await getBrowserLocation()
@@ -1554,11 +1744,20 @@ async function submitEndDraftTrip() {
 			toast.warning("GPS location is required to end the trip. Please enable location permissions.", "GPS Required")
 			return
 		}
+		if (needsExpenseInEndDraftModal.value) {
+			await addEemExpenseResource.submit({
+				eem_name: endDraftTarget.value.name,
+				expense_type: endDraftForm.value.expense_type || "Other",
+				amount: Number(endDraftForm.value.expense_amount),
+				description: endDraftForm.value.expense_description || "",
+			})
+		}
 		await endTripResource.submit({
 			eem_name: endDraftTarget.value.name,
 			end_odometerkm: Number(endDraftForm.value.end_odometerkm) || 0,
 			end_lat: coords.latitude,
 			end_long: coords.longitude,
+			actual_end_distance: enableActualDistance.value ? (Number(endDraftForm.value.actual_end_distance) || 0) : 0,
 			end_narration: endDraftForm.value.end_narration || "",
 			submit_doc: true,
 		})
@@ -1577,6 +1776,9 @@ async function submitEndDraftTrip() {
 onMounted(() => {
 	if (route.query.status && ["in_progress", "all", "submitted", "draft"].includes(String(route.query.status))) {
 		selectedStatus.value = String(route.query.status)
+	}
+	if (!todayEemResource.data && !todayEemResource.loading) {
+		todayEemResource.fetch()
 	}
 	fetchHistory()
 })

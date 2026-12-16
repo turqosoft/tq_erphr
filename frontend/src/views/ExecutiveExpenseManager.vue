@@ -1317,6 +1317,27 @@
 						/>
 					</div>
 
+					<!-- Inline Mandatory Expense Entry -->
+					<div v-if="needsExpenseInEndModal" class="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+						<p class="text-[11px] font-bold text-amber-900">Expense Entry Required to End Trip</p>
+						<div class="grid grid-cols-2 gap-2">
+							<div>
+								<label class="block text-[11px] font-bold text-slate-700 mb-1">Expense Type <span class="text-rose-500">*</span></label>
+								<select v-model="endForm.expense_type" class="w-full px-3 py-2 text-xs rounded-xl bg-white border border-slate-200 text-slate-900">
+									<option v-for="t in expenseTypesList" :key="t.name || t" :value="t.name || t">{{ t.name || t }}</option>
+								</select>
+							</div>
+							<div>
+								<label class="block text-[11px] font-bold text-slate-700 mb-1">Amount (₹) <span class="text-rose-500">*</span></label>
+								<input type="number" step="0.01" v-model="endForm.expense_amount" placeholder="e.g. 150" class="w-full px-3 py-2 text-xs rounded-xl bg-white border border-slate-200 text-slate-900 font-mono" />
+							</div>
+						</div>
+						<div>
+							<label class="block text-[11px] font-bold text-slate-700 mb-1">Expense Notes</label>
+							<input type="text" v-model="endForm.expense_description" placeholder="Optional expense details..." class="w-full px-3 py-2 text-xs rounded-xl bg-white border border-slate-200 text-slate-900" />
+						</div>
+					</div>
+
 					<!-- End Narration -->
 					<div>
 						<label class="block text-xs font-bold text-slate-700 mb-1">End Narration / Summary Notes</label>
@@ -1794,6 +1815,12 @@ const expenseTypesList = computed(() => expenseTypesResource.data || ["Food", "T
 const historyRecords = computed(() => eemHistoryResource.data || [])
 const enableActualDistance = computed(() => {
 	return Boolean(eemData.value?.enable_actual_distance)
+})
+const mandatoryExpenseToEndTrip = computed(() => {
+	return Boolean(eemData.value?.mandatory_expense_to_end_trip)
+})
+const needsExpenseInEndModal = computed(() => {
+	return mandatoryExpenseToEndTrip.value && expensesList.value.length === 0
 })
 const unendedPreviousTrip = computed(() => {
 	if (eemData.value?.allow_start_with_unended_trip) return null
@@ -2316,11 +2343,17 @@ function openExpenseModal() {
 }
 
 function openEndTripModal() {
+	if (!expenseTypesResource.data && !expenseTypesResource.loading) {
+		expenseTypesResource.fetch()
+	}
 	endForm.value = {
 		end_odometerkm: "",
 		actual_end_distance: "",
 		end_narration: "",
 		submit_doc: true,
+		expense_type: expenseTypesList.value[0]?.name || expenseTypesList.value[0] || "Food",
+		expense_amount: "",
+		expense_description: "",
 	}
 	getCurrentLocation()
 	showEndTripModal.value = true
@@ -2491,6 +2524,14 @@ async function submitEndTrip() {
 		return
 	}
 
+	if (needsExpenseInEndModal.value) {
+		const expAmt = Number(endForm.value.expense_amount)
+		if (!expAmt || expAmt <= 0) {
+			toast.warning("Please enter a valid expense amount greater than 0 to end your trip.", "Expense Required")
+			return
+		}
+	}
+
 	isSubmittingEnd.value = true
 	isAcquiringGps.value = true
 	gpsLoadingTitle.value = "Fetching Location..."
@@ -2502,6 +2543,14 @@ async function submitEndTrip() {
 			locationModalContext.value = "end"
 			showLocationModal.value = true
 			return
+		}
+
+		if (needsExpenseInEndModal.value) {
+			await addEemExpenseResource.submit({
+				expense_type: endForm.value.expense_type || "Other",
+				amount: Number(endForm.value.expense_amount),
+				description: endForm.value.expense_description || "",
+			})
 		}
 
 		await endTripResource.submit({

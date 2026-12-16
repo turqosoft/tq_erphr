@@ -581,6 +581,7 @@ def get_today_eem() -> dict:
 	rates = rate_info["rates"]
 	enable_actual_distance = bool(frappe.db.get_single_value("TQ ERPHRHR Settings", "enable_actual_distance"))
 	allow_start_with_unended_trip = bool(frappe.db.get_single_value("TQ ERPHRHR Settings", "allow_start_with_unended_trip"))
+	mandatory_expense_to_end_trip = bool(frappe.db.get_single_value("TQ ERPHRHR Settings", "mandatory_expense_to_end_trip"))
 	unended_previous_trip = None if allow_start_with_unended_trip else _get_unended_previous_trip(employee, today_date)
 
 	if not eem_name:
@@ -593,6 +594,7 @@ def get_today_eem() -> dict:
 			"is_checked_in": is_checked_in,
 			"enable_actual_distance": enable_actual_distance,
 			"allow_start_with_unended_trip": allow_start_with_unended_trip,
+			"mandatory_expense_to_end_trip": mandatory_expense_to_end_trip,
 			"unended_previous_trip": unended_previous_trip,
 		}
 
@@ -607,6 +609,7 @@ def get_today_eem() -> dict:
 			"is_checked_in": is_checked_in,
 			"enable_actual_distance": enable_actual_distance,
 			"allow_start_with_unended_trip": allow_start_with_unended_trip,
+			"mandatory_expense_to_end_trip": mandatory_expense_to_end_trip,
 			"unended_previous_trip": unended_previous_trip,
 		}
 
@@ -651,6 +654,7 @@ def get_today_eem() -> dict:
 		"is_checked_in": is_checked_in,
 		"enable_actual_distance": enable_actual_distance,
 		"allow_start_with_unended_trip": allow_start_with_unended_trip,
+		"mandatory_expense_to_end_trip": mandatory_expense_to_end_trip,
 		"unended_previous_trip": unended_previous_trip,
 	}
 
@@ -704,6 +708,10 @@ def start_eem_trip(vehicle_type: str = "Two Wheeler", start_odometerkm: float = 
 			frappe.throw(_("This trip ({0}) is already submitted or cancelled.").format(eem_name))
 	else:
 		eem_doc = get_or_create_today_eem_doc(employee, today_date)
+
+	mandatory_expense = bool(frappe.db.get_single_value("TQ ERPHRHR Settings", "mandatory_expense_to_end_trip"))
+	if mandatory_expense and not (eem_doc.employee_expense_tracking and len(eem_doc.employee_expense_tracking) > 0):
+		frappe.throw(_("Please add at least one expense entry before ending the trip."))
 
 	odo = 0.0
 	try:
@@ -830,7 +838,14 @@ def update_eem_site_visit(
 		frappe.throw(_("No active employee found for current user"))
 
 	today_date = frappe.utils.today()
-	eem_doc = get_or_create_today_eem_doc(employee, today_date)
+	if eem_name:
+		eem_doc = frappe.get_doc("Executive Expense Manager", eem_name)
+		if eem_doc.employee != employee:
+			frappe.throw(_("You are not authorized to add expenses to this trip."), frappe.PermissionError)
+		if eem_doc.docstatus != 0:
+			frappe.throw(_("Cannot add expense to a submitted or cancelled trip ({0}).").format(eem_name))
+	else:
+		eem_doc = get_or_create_today_eem_doc(employee, today_date)
 
 	if eem_doc.docstatus != 0:
 		frappe.throw(_("Cannot edit site visit on a submitted or completed travel log."))
@@ -885,7 +900,14 @@ def delete_eem_site_visit(row_name: str) -> dict:
 		frappe.throw(_("No active employee found for current user"))
 
 	today_date = frappe.utils.today()
-	eem_doc = get_or_create_today_eem_doc(employee, today_date)
+	if eem_name:
+		eem_doc = frappe.get_doc("Executive Expense Manager", eem_name)
+		if eem_doc.employee != employee:
+			frappe.throw(_("You are not authorized to add expenses to this trip."), frappe.PermissionError)
+		if eem_doc.docstatus != 0:
+			frappe.throw(_("Cannot add expense to a submitted or cancelled trip ({0}).").format(eem_name))
+	else:
+		eem_doc = get_or_create_today_eem_doc(employee, today_date)
 
 	if eem_doc.docstatus != 0:
 		frappe.throw(_("Cannot delete site visit on a submitted or completed travel log."))
@@ -948,7 +970,7 @@ def upload_expense_attachment():
 
 
 @frappe.whitelist()
-def add_eem_expense(expense_type: str = "Food", amount: float = 0, description: str = None, attachment: str = None) -> dict:
+def add_eem_expense(expense_type: str = "Food", amount: float = 0, description: str = None, attachment: str = None, eem_name: str = None) -> dict:
 	current_user = frappe.session.user
 	if not current_user or current_user == "Guest":
 		frappe.throw(_("Not logged in"), frappe.AuthenticationError)
@@ -958,7 +980,14 @@ def add_eem_expense(expense_type: str = "Food", amount: float = 0, description: 
 		frappe.throw(_("No active employee found for current user"))
 
 	today_date = frappe.utils.today()
-	eem_doc = get_or_create_today_eem_doc(employee, today_date)
+	if eem_name:
+		eem_doc = frappe.get_doc("Executive Expense Manager", eem_name)
+		if eem_doc.employee != employee:
+			frappe.throw(_("You are not authorized to add expenses to this trip."), frappe.PermissionError)
+		if eem_doc.docstatus != 0:
+			frappe.throw(_("Cannot add expense to a submitted or cancelled trip ({0}).").format(eem_name))
+	else:
+		eem_doc = get_or_create_today_eem_doc(employee, today_date)
 
 	amt = 0.0
 	try:
@@ -997,7 +1026,14 @@ def delete_eem_expense(row_name: str) -> dict:
 		frappe.throw(_("No active employee found for current user"))
 
 	today_date = frappe.utils.today()
-	eem_doc = get_or_create_today_eem_doc(employee, today_date)
+	if eem_name:
+		eem_doc = frappe.get_doc("Executive Expense Manager", eem_name)
+		if eem_doc.employee != employee:
+			frappe.throw(_("You are not authorized to add expenses to this trip."), frappe.PermissionError)
+		if eem_doc.docstatus != 0:
+			frappe.throw(_("Cannot add expense to a submitted or cancelled trip ({0}).").format(eem_name))
+	else:
+		eem_doc = get_or_create_today_eem_doc(employee, today_date)
 
 	if eem_doc.docstatus != 0:
 		frappe.throw(_("Cannot delete expense from a submitted or completed travel log."))
@@ -1047,6 +1083,10 @@ def end_eem_trip(end_odometerkm: float = 0, end_lat=None, end_long=None, actual_
 			frappe.throw(_("This trip ({0}) is already submitted or cancelled.").format(eem_name))
 	else:
 		eem_doc = get_or_create_today_eem_doc(employee, today_date)
+
+	mandatory_expense = bool(frappe.db.get_single_value("TQ ERPHRHR Settings", "mandatory_expense_to_end_trip"))
+	if mandatory_expense and not (eem_doc.employee_expense_tracking and len(eem_doc.employee_expense_tracking) > 0):
+		frappe.throw(_("Please add at least one expense entry before ending the trip."))
 
 	odo = 0.0
 	try:
@@ -1116,31 +1156,34 @@ def get_eem_history(limit: int = 10, limit_start: int = 0, from_date: str = None
 		limit_num = 10
 		limit_start_num = 0
 
+	history_fields = [
+		"name",
+		"date",
+		"vehicle_type",
+		"rate_per_km",
+		"start_time",
+		"end_time",
+		"start_odometerkm",
+		"end_odometerkm",
+		"remarks",
+		"end_narration",
+		"total_distance",
+		"odometer_distance",
+		"total_travel_expense",
+		"total_other_expenses",
+		"total_expense",
+		"expense_claim_status",
+		"docstatus",
+		"creation",
+		"modified",
+	]
+	if frappe.db.has_column("Executive Expense Manager", "workflow_state"):
+		history_fields.append("workflow_state")
+
 	records = frappe.get_all(
 		"Executive Expense Manager",
 		filters=filters,
-		fields=[
-			"name",
-			"date",
-			"vehicle_type",
-			"rate_per_km",
-			"start_time",
-			"end_time",
-			"start_odometerkm",
-			"end_odometerkm",
-			"remarks",
-			"end_narration",
-			"total_distance",
-			"odometer_distance",
-			"total_travel_expense",
-			"total_other_expenses",
-			"total_expense",
-			"expense_claim_status",
-			"workflow_state",
-			"docstatus",
-			"creation",
-			"modified",
-		],
+		fields=history_fields,
 		order_by="date desc, creation desc",
 		limit=limit_num,
 		limit_start=limit_start_num,
@@ -1593,9 +1636,8 @@ def get_subordinate_sales_persons(current_user: str = None) -> list:
 			)
 			for d in descendants:
 				subordinate_sp_names.add(d)
-
-	# 2. Check Employees reporting to this employee who are Sales Persons
-	if employee:
+	# 2. Only if user has no Sales Person record, fall back to Employee reports_to
+	elif employee:
 		reporting_employees = frappe.get_all(
 			"Employee",
 			filters={"reports_to": employee["name"], "status": "Active"},
@@ -1747,37 +1789,40 @@ def get_supervisor_eem_dashboard(
 		"date": target_date,
 	}
 
+	eem_fields = [
+		"name",
+		"employee",
+		"employee_name",
+		"date",
+		"vehicle_type",
+		"rate_per_km",
+		"start_time",
+		"end_time",
+		"start_odometerkm",
+		"end_odometerkm",
+		"start_lat",
+		"start_long",
+		"end_lat",
+		"end_long",
+		"remarks",
+		"end_narration",
+		"total_distance",
+		"odometer_distance",
+		"total_travel_expense",
+		"total_other_expenses",
+		"total_expense",
+		"expense_claim_status",
+		"docstatus",
+		"creation",
+		"modified",
+	]
+	if frappe.db.has_column("Executive Expense Manager", "workflow_state"):
+		eem_fields.append("workflow_state")
+
 	eem_records = frappe.get_all(
 		"Executive Expense Manager",
 		filters=eem_filters,
-		fields=[
-			"name",
-			"employee",
-			"employee_name",
-			"date",
-			"vehicle_type",
-			"rate_per_km",
-			"start_time",
-			"end_time",
-			"start_odometerkm",
-			"end_odometerkm",
-			"start_lat",
-			"start_long",
-			"end_lat",
-			"end_long",
-			"remarks",
-			"end_narration",
-			"total_distance",
-			"odometer_distance",
-			"total_travel_expense",
-			"total_other_expenses",
-			"total_expense",
-			"expense_claim_status",
-			"workflow_state",
-			"docstatus",
-			"creation",
-			"modified",
-		],
+		fields=eem_fields,
 		order_by="start_time desc, modified desc",
 	)
 

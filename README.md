@@ -552,3 +552,11 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 #### Bug Fixes
 -
 
+### v1.1.39 (2026-12-16)
+
+#### New Features
+- 
+#### Improvements
+- Mandatory Expense Entry to End Trip
+#### Bug Fixes
+-
