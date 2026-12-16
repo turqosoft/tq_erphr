@@ -710,6 +710,75 @@ function render_google_route_map(frm, api_key) {
                 });
             }
 
+            function create_dotted_connector(p1, p2, color) {
+                return new google.maps.Polyline({
+                    path: [p1, p2],
+                    strokeOpacity: 0,
+                    zIndex: 1,
+                    icons: [
+                        {
+                            icon: {
+                                path: google.maps.SymbolPath.CIRCLE,
+                                scale: 2,
+                                fillColor: color || "#4b5563",
+                                fillOpacity: 0.9,
+                                strokeColor: "#ffffff",
+                                strokeWeight: 0.8
+                            },
+                            offset: "0",
+                            repeat: "8px"
+                        }
+                    ],
+                    map
+                });
+            }
+
+            function sync_leg_connectors(leg, leg_idx, active_path, visible = true) {
+                const start_ov = marker_overlays[leg_idx];
+                const end_ov = marker_overlays[leg_idx + 1];
+                const min_gap_deg = 0.00002; // ~2m
+
+                if (start_ov && active_path.length) {
+                    const road_start = active_path[0];
+                    const gap = Math.hypot(
+                        start_ov.position.lat() - road_start.lat(),
+                        start_ov.position.lng() - road_start.lng()
+                    );
+                    if (gap > min_gap_deg) {
+                        if (!leg._start_conn) {
+                            leg._start_conn = create_dotted_connector(start_ov.position, road_start, leg.color);
+                        } else {
+                            leg._start_conn.setPath([start_ov.position, road_start]);
+                        }
+                        leg._start_conn.setMap(visible ? map : null);
+                    } else if (leg._start_conn) {
+                        leg._start_conn.setMap(null);
+                    }
+                }
+
+                if (end_ov && active_path.length) {
+                    const road_end = active_path[active_path.length - 1];
+                    const gap = Math.hypot(
+                        end_ov.position.lat() - road_end.lat(),
+                        end_ov.position.lng() - road_end.lng()
+                    );
+                    if (gap > min_gap_deg) {
+                        if (!leg._end_conn) {
+                            leg._end_conn = create_dotted_connector(road_end, end_ov.position, leg.color);
+                        } else {
+                            leg._end_conn.setPath([road_end, end_ov.position]);
+                        }
+                        leg._end_conn.setMap(visible ? map : null);
+                    } else if (leg._end_conn) {
+                        leg._end_conn.setMap(null);
+                    }
+                }
+            }
+
+            animation_legs.forEach((leg, leg_idx) => {
+                sync_leg_connectors(leg, leg_idx, leg.orig_path, true);
+            });
+
             function offset_overlapping_legs() {
                 if (animation_legs.length < 2) {
                     return;
@@ -721,6 +790,7 @@ function render_google_route_map(frm, api_key) {
                     if (active) {
                         active.casing_line.setPath(active.orig_path);
                         active.route_line.setPath(active.orig_path);
+                        sync_leg_connectors(active, selected_leg_idx, active.orig_path, true);
                     }
                     return;
                 }
@@ -796,6 +866,7 @@ function render_google_route_map(frm, api_key) {
                         });
                         leg.casing_line.setPath(shifted);
                         leg.route_line.setPath(shifted);
+                        sync_leg_connectors(leg, leg_idx, shifted, true);
                     }
 
                     pts.forEach((p) => {
@@ -896,6 +967,12 @@ function render_google_route_map(frm, api_key) {
                         const visible = is_all || idx === selected_leg_idx;
                         l.casing_line.setMap(visible ? map : null);
                         l.route_line.setMap(visible ? map : null);
+                        if (l._start_conn) {
+                            l._start_conn.setMap(visible ? map : null);
+                        }
+                        if (l._end_conn) {
+                            l._end_conn.setMap(visible ? map : null);
+                        }
                         if (l._chip) {
                             l._chip.css({
                                 background: !is_all && idx === selected_leg_idx ? l.color : "#ffffff",

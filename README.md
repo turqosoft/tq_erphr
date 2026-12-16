@@ -558,5 +558,6 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - 
 #### Improvements
 - Mandatory Expense Entry to End Trip
+- Added dotted connector lines between start position and initial checkin
 #### Bug Fixes
--
+- Updated face_recognition.py to lazy-import cv2 only inside face-recognition functions, so normal and geofence check-ins never load cv2 and will not crash on Frappe Cloud.

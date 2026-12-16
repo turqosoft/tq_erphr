@@ -3,7 +3,6 @@ import json
 import os
 import threading
 
-import cv2
 import numpy as np
 
 
@@ -22,6 +21,16 @@ _ANTISPOOF_REAL_THRESHOLD = 0.65
 
 class FaceRecognitionError(Exception):
 	pass
+
+
+def _get_cv2():
+	try:
+		import cv2
+		return cv2
+	except ImportError as exc:
+		raise FaceRecognitionError(
+			f"OpenCV is not available on this server ({exc}). Install opencv-python-headless or libgl1."
+		) from exc
 
 
 def _get_analyzer():
@@ -63,6 +72,7 @@ def decode_image(image_base64):
 	if not image_bytes:
 		raise FaceRecognitionError("The selfie image is empty")
 
+	cv2 = _get_cv2()
 	image_array = np.frombuffer(image_bytes, dtype=np.uint8)
 	image = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
 	if image is None:
@@ -155,6 +165,7 @@ def _crop_antispoof_patch(image, bbox_xywh, scale, out_w, out_h):
 	patch = image[ty : by + 1, lx : rx + 1]
 	if patch.size == 0:
 		patch = image
+	cv2 = _get_cv2()
 	return cv2.resize(patch, (out_w, out_h))
 
 
@@ -196,6 +207,7 @@ def check_antispoof(image):
 		raise FaceRecognitionError("Face is too small or far from the camera. Move closer.")
 
 	# Reject severely blurred/defocused replay frames
+	cv2 = _get_cv2()
 	roi_gray = cv2.cvtColor(image[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
 	if float(cv2.Laplacian(roi_gray, cv2.CV_64F).var()) < 12.0:
 		raise FaceRecognitionError(
