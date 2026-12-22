@@ -670,6 +670,7 @@ def validate_sales_person(employee_name: str):
 	return sp
 
 
+
 @frappe.whitelist()
 def start_eem_trip(vehicle_type: str = "Two Wheeler", start_odometerkm: float = 0, start_lat=None, start_long=None, eem_name: str = None) -> dict:
 	current_user = frappe.session.user
@@ -708,10 +709,6 @@ def start_eem_trip(vehicle_type: str = "Two Wheeler", start_odometerkm: float = 
 			frappe.throw(_("This trip ({0}) is already submitted or cancelled.").format(eem_name))
 	else:
 		eem_doc = get_or_create_today_eem_doc(employee, today_date)
-
-	mandatory_expense = bool(frappe.db.get_single_value("TQ ERPHRHR Settings", "mandatory_expense_to_end_trip"))
-	if mandatory_expense and not (eem_doc.employee_expense_tracking and len(eem_doc.employee_expense_tracking) > 0):
-		frappe.throw(_("Please add at least one expense entry before ending the trip."))
 
 	odo = 0.0
 	try:

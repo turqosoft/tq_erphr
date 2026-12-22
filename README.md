@@ -561,3 +561,12 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - Added dotted connector lines between start position and initial checkin
 #### Bug Fixes
 - Updated face_recognition.py to lazy-import cv2 only inside face-recognition functions, so normal and geofence check-ins never load cv2 and will not crash on Frappe Cloud.
+
+### v1.1.40 (2026-12-22)
+
+#### New Features
+- 
+#### Improvements
+- 
+#### Bug Fixes
+- Fix expense manager mandatory requirement for expense while starting the day
