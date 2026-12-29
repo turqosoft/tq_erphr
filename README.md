@@ -570,3 +570,12 @@ Fixed it by Updating the task filtering logic to hide fully completed tasks from
 - 
 #### Bug Fixes
 - Fix expense manager mandatory requirement for expense while starting the day
+
+### v1.1.41 (2026-12-29)
+
+#### New Features
+- Salesman monthly sales report
+#### Improvements
+- 
+#### Bug Fixes
+- 
